@@ -1,0 +1,32 @@
+[
+  {"category": "复杂推理与自主Agent", "sub_category": "强化学习与深度推理", "scarcity_score": 10.0},
+  {"category": "复杂推理与自主Agent", "sub_category": "自主Agent与工具编排", "scarcity_score": 10.0},
+  
+  {"category": "数据智能与合成", "sub_category": "合成数据与自进化流水线", "scarcity_score": 9.5},
+  {"category": "数据智能与合成", "sub_category": "数据价值评估与课程学习", "scarcity_score": 8.5},
+  
+  {"category": "多模态理解、生成与具身智能", "sub_category": "具身基础模型(VLA)", "scarcity_score": 9.5},
+  {"category": "多模态理解、生成与具身智能", "sub_category": "原生多模态大模型(Omni)", "scarcity_score": 9.0},
+  {"category": "多模态理解、生成与具身智能", "sub_category": "世界模型", "scarcity_score": 8.5},
+  
+  {"category": "对齐、偏好优化与安全", "sub_category": "先进偏好优化(Beyond DPO)", "scarcity_score": 8.0},
+  {"category": "对齐、偏好优化与安全", "sub_category": "可扩展监督与对抗鲁棒性", "scarcity_score": 7.5},
+  
+  {"category": "基础架构与预训练", "sub_category": "长文本与上下文扩展", "scarcity_score": 7.5},
+  {"category": "基础架构与预训练", "sub_category": "MoE与稀疏架构", "scarcity_score": 7.5},
+  {"category": "基础架构与预训练", "sub_category": "预训练架构创新(SSM/线性注意力)", "scarcity_score": 7.0},
+  
+  {"category": "科学智能与数学(AI4S)", "sub_category": "科学大模型(生物/气象/材料等)", "scarcity_score": 9.0},
+  {"category": "科学智能与数学(AI4S)", "sub_category": "数学与形式化定理证明", "scarcity_score": 9.5},
+  
+  {"category": "大模型基础设施(AI Infra)", "sub_category": "GPU/NPU算子开发与优化", "scarcity_score": 10.0},
+  {"category": "大模型基础设施(AI Infra)", "sub_category": "分布式训练框架与并行策略", "scarcity_score": 9.5},
+  {"category": "大模型基础设施(AI Infra)", "sub_category": "高性能推理引擎与编译器", "scarcity_score": 9.5},
+  {"category": "大模型基础设施(AI Infra)", "sub_category": "集群资源调度与容错", "scarcity_score": 8.5},
+  
+  {"category": "极致推理优化与端侧部署", "sub_category": "推理算法优化(投机解码/KV Cache)", "scarcity_score": 8.5},
+  {"category": "极致推理优化与端侧部署", "sub_category": "模型量化与端侧部署", "scarcity_score": 6.5},
+  
+  {"category": "业务落地与微调工程", "sub_category": "基础微调(SFT/PEFT)", "scarcity_score": 2.0},
+  {"category": "业务落地与微调工程", "sub_category": "提示词工程与业务接入", "scarcity_score": 1.5}
+]

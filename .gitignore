@@ -1,0 +1,31 @@
+# Secrets
+talentmap/.env
+talentmap/frontend/.env.production
+
+# Virtual environment
+talentmap/backend/venv/
+
+# Runtime output (contains candidate PII)
+talentmap/output/
+
+# Build artifacts
+talentmap/frontend/out/
+talentmap/frontend/.next/
+talentmap/frontend/node_modules/
+talentmap/frontend/*.tsbuildinfo
+talentmap/frontend/next-env.d.ts
+
+# Python cache
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/*.egg-info/
+
+# macOS
+**/.DS_Store
+
+# Debug logs
+**/.playwright-mcp/
+
+# Database volume
+talentmap/pgdata/
