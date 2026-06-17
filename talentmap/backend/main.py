@@ -68,3 +68,6 @@ app.include_router(academic_search_router)
 
 from api.job_presets import router as job_presets_router
 app.include_router(job_presets_router)
+
+from api.verify_paper import router as verify_paper_router
+app.include_router(verify_paper_router)
