@@ -16,6 +16,13 @@ app.add_middleware(
 async def health_check():
     return {"status": "ok"}
 
+
+from services.llm_service import get_opencode_health
+
+@app.get("/api/health/llm")
+async def llm_health():
+    return await get_opencode_health()
+
 # Router registration — added incrementally
 from api.crawl import router as crawl_router
 app.include_router(crawl_router)
@@ -58,3 +65,6 @@ app.include_router(search_history_router)
 
 from api.academic_search import router as academic_search_router
 app.include_router(academic_search_router)
+
+from api.job_presets import router as job_presets_router
+app.include_router(job_presets_router)

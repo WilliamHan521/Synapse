@@ -33,6 +33,7 @@ Docker 外：
 |------|---------|
 | `backend/` 源码 | 本地 Mac scp 上传 |
 | `frontend/` 静态文件 | 本地 Mac build 后 scp 上传 |
+| `prompts/` 提示词 | 本地 Mac scp 上传 |
 | `docker-compose.yml` | **服务器上直接创建** |
 | `.env` | **服务器上直接创建** |
 | `nginx/default.conf` | **服务器上直接创建** |
@@ -57,6 +58,7 @@ Docker 外：
 │   └── services/          # scp 上传
 ├── frontend/
 │   └── (静态文件)          # 本地 build 后 scp 上传
+├── prompts/               # 本地 Mac scp 上传（邮件/验证提示词）
 └── backup/                # 定时任务自动创建
 ```
 
@@ -168,6 +170,8 @@ services:
         condition: service_healthy
     env_file: .env
     restart: always
+    volumes:
+      - ./prompts:/app/prompts   # 提示词模板（邮件生成、GitHub 验证等）
 
   nginx:
     image: nginx:alpine
@@ -219,6 +223,9 @@ scp -r backend/api backend/models backend/services \
   backend/main.py backend/config.py backend/db_init.py \
   backend/requirements.txt backend/Dockerfile backend/.dockerignore \
   root@43.167.212.39:/opt/talentmap/backend/
+
+# 上传提示词模板（邮件生成、GitHub 验证等）
+scp -r prompts root@43.167.212.39:/opt/talentmap/
 ```
 
 > 不需要上传 `docker-compose.yml`、`.env`、`nginx/default.conf`，这些已在第二步直接在服务器上创建。

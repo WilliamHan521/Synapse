@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { saveSearchHistory, updateSearchHistory, fetchSearchHistory, fetchSearchHistoryDetail, deleteSearchHistory, deleteAllSearchHistory } from "@/lib/api";
 import type { SearchHistoryItem } from "@/lib/types";
 
@@ -39,6 +39,8 @@ function getSubCategory(): string {
   return "未知";
 }
 
+const SELECTED_HISTORY_KEY = "github_crawl_selected_history";
+
 export default function GithubCrawlForm({ onCrawl, loading, loadingTime }: GithubCrawlFormProps) {
   const [query, setQuery] = useState("");
   const [searchMode, setSearchMode] = useState("topic");
@@ -56,7 +58,9 @@ export default function GithubCrawlForm({ onCrawl, loading, loadingTime }: Githu
   const [saveNameError, setSaveNameError] = useState("");
   const [saving, setSaving] = useState(false);
   const [historyItems, setHistoryItems] = useState<SearchHistoryItem[]>([]);
-  const [selectedHistoryId, setSelectedHistoryId] = useState("");
+  const [selectedHistoryId, setSelectedHistoryId] = useState(() => {
+    try { return localStorage.getItem(SELECTED_HISTORY_KEY) || ""; } catch { return ""; }
+  });
   const [selectedHistoryName, setSelectedHistoryName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [saveMsg, setSaveMsg] = useState("");
@@ -66,6 +70,38 @@ export default function GithubCrawlForm({ onCrawl, loading, loadingTime }: Githu
   }, []);
 
   useEffect(() => { loadItems(); }, [loadItems]);
+
+  // 持久化 selectedHistoryId
+  useEffect(() => {
+    try {
+      if (selectedHistoryId) localStorage.setItem(SELECTED_HISTORY_KEY, selectedHistoryId);
+      else localStorage.removeItem(SELECTED_HISTORY_KEY);
+    } catch {}
+  }, [selectedHistoryId]);
+
+  // 页面加载时自动恢复上次选中的历史记录
+  const autoRestored = useRef(false);
+  useEffect(() => {
+    if (!selectedHistoryId || autoRestored.current || historyItems.length === 0) return;
+    const exists = historyItems.some(h => h.id === selectedHistoryId);
+    if (!exists) { setSelectedHistoryId(""); return; }
+    autoRestored.current = true;
+    const found = historyItems.find(h => h.id === selectedHistoryId);
+    if (found) setSelectedHistoryName(found.record_name);
+    fetchSearchHistoryDetail(selectedHistoryId).then(detail => {
+      const p = detail.search_params as Record<string, unknown>;
+      if (p.query) setQuery(String(p.query));
+      if (p.search_mode) setSearchMode(String(p.search_mode));
+      if (p.max_people) setMaxPeople(String(p.max_people));
+      if (p.max_repos) setMaxRepos(String(p.max_repos));
+      if (p.max_commits) setMaxCommits(String(p.max_commits));
+      if (p.min_stars !== undefined) setMinStars(String(p.min_stars));
+      if (p.commit_since !== undefined) setCommitSince(p.commit_since ? String(p.commit_since) : "");
+      if (p.filter_chinese !== undefined) setFilterChinese(p.filter_chinese ? "true" : "false");
+      if (p.skip_searched !== undefined) setSkipSearched(p.skip_searched ? "true" : "false");
+      if (p.auto_verify !== undefined) setAutoVerify(p.auto_verify ? "true" : "false");
+    }).catch(() => {});
+  }, [selectedHistoryId, historyItems]);
 
   const handleSaveClick = useCallback(async () => {
     if (selectedHistoryId && selectedHistoryName) {
@@ -127,8 +163,10 @@ export default function GithubCrawlForm({ onCrawl, loading, loadingTime }: Githu
       },
     };
     try {
-      await saveSearchHistory(payload);
+      const result = await saveSearchHistory(payload);
       setShowSaveDialog(false);
+      setSelectedHistoryId(result.id);
+      setSelectedHistoryName(saveName);
       loadItems();
     } catch (err) {
       setSaveNameError(`保存失败: ${err}`);

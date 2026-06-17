@@ -177,12 +177,45 @@ class GithubAuthor(Base):
     llm_verified = Column(Boolean, nullable=True, default=None)
     llm_evaluation = Column(Text, nullable=True)
     llm_match_reason = Column(Text, nullable=True)
+    llm_score = Column(Integer, nullable=True)
     commit_count = Column(Integer, default=0)
     sub_category = Column(Text, nullable=True)
     first_seen = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     last_updated = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    skill_tags = Column(JSON, default={})
     raw_data = Column(JSON, default={})
+    followers = Column(Integer, default=0)
+    public_repos = Column(Integer, default=0)
+    hireable = Column(Boolean, nullable=True, default=None)
+    account_created_at = Column(DateTime(timezone=True), nullable=True)
+    twitter_username = Column(Text, nullable=True)
     __table_args__ = (UniqueConstraint("email"),)
+
+
+class GithubRepo(Base):
+    __tablename__ = "github_repos"
+    repo_full_name = Column(Text, primary_key=True)
+    name = Column(Text, nullable=False)
+    owner = Column(Text, nullable=False)
+    description = Column(Text, nullable=True)
+    language = Column(Text, nullable=True)
+    topics = Column(ARRAY(Text), default=[])
+    stars = Column(Integer, default=0)
+    html_url = Column(Text, nullable=True)
+    fork = Column(Boolean, default=False)
+    pushed_at = Column(DateTime(timezone=True), nullable=True)
+    crawled_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class GithubAuthorRepo(Base):
+    __tablename__ = "github_author_repos"
+    author_id = Column(UUID(as_uuid=True), ForeignKey("github_authors.id", ondelete="CASCADE"), primary_key=True)
+    repo_full_name = Column(Text, ForeignKey("github_repos.repo_full_name"), primary_key=True)
+    is_own = Column(Boolean, default=False)
+    commit_count = Column(Integer, default=0)
+    recent_commits = Column(ARRAY(Text), default=[])
+    first_commit_at = Column(DateTime(timezone=True), nullable=True)
+    last_commit_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class GithubRepoState(Base):
@@ -243,3 +276,14 @@ class QueryEmbeddingCache(Base):
     hit_count = Column(Integer, default=1)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     last_used_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class JobPreset(Base):
+    __tablename__ = "job_presets"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = Column(Text, nullable=False)
+    company = Column(Text, nullable=False)
+    role = Column(Text, nullable=False)
+    jd = Column(Text, default="")
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

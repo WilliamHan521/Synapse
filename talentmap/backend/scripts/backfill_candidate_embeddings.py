@@ -23,8 +23,11 @@ def _build_papers_summary(
     institution: str,
     inferred_company: str,
     papers: list[dict],
+    sub_category: str = "",
 ) -> str:
     parts = [f"Name: {name or ''}."]
+    if sub_category:
+        parts.append(f" Category: {sub_category}.")
     if keywords:
         parts.append(f" Keywords: {', '.join(keywords)}.")
     if institution:
@@ -51,8 +54,13 @@ def _build_github_summary(
     repos: dict,
     commit_count: int,
     llm_match_reason: str,
+    sub_category: str = "",
+    llm_evaluation: str = "",
+    skill_tags: Optional[dict] = None,
 ) -> str:
     parts = [f"Name: {name or ''}."]
+    if sub_category:
+        parts.append(f" Category: {sub_category}.")
     if company:
         parts.append(f" Company: {company}.")
     if bio:
@@ -67,12 +75,23 @@ def _build_github_summary(
             if isinstance(info, dict):
                 desc = (info.get("description") or "")[:100]
                 stars = info.get("stars") or 0
-            items.append(f"{rname} ({stars} stars) — {desc}")
+                lang = info.get("language") or ""
+                topics = info.get("topics") or []
+                suffix = f" [{lang}]" if lang else ""
+                if topics:
+                    suffix += f" ({', '.join(topics[:5])})"
+            items.append(f"{rname} ★{stars}{suffix} — {desc}")
         parts.append(f" Repos: {'; '.join(items)}.")
     if commit_count:
         parts.append(f" Commits: {commit_count}.")
     if llm_match_reason:
         parts.append(f" AI match: {llm_match_reason}.")
+    if llm_evaluation:
+        parts.append(f" Evaluation: {llm_evaluation}.")
+    if skill_tags:
+        all_tags = skill_tags.get("cn", []) + skill_tags.get("en", [])
+        if all_tags:
+            parts.append(f" Tags: {', '.join(all_tags)}.")
     return "".join(parts)
 
 
@@ -90,16 +109,18 @@ async def _process_papers(all_mode: bool, limit: Optional[int]) -> int:
             )
         """
 
-    sql = f"""
-        SELECT a.id, a.name, a.keywords, a.email,
-               COALESCE(a.inferred_company, '') AS inferred_company,
-               COALESCE(ins.name, '') AS institution
-        FROM authors a
-        LEFT JOIN institutions ins ON ins.id = a.institution_id
-        WHERE a.email IS NOT NULL AND a.email != ''
-        {where_extra}
-        ORDER BY a.citation_count DESC
-    """
+        sql = f"""
+            SELECT a.id, a.name, a.keywords, a.email,
+                   COALESCE(a.inferred_company, '') AS inferred_company,
+                   COALESCE(ins.name, '') AS institution,
+                   COALESCE(ac.sub_category, '') AS sub_category
+            FROM authors a
+            LEFT JOIN institutions ins ON ins.id = a.institution_id
+            LEFT JOIN author_categories ac ON ac.author_id = a.id
+            WHERE a.email IS NOT NULL AND a.email != ''
+            {where_extra}
+            ORDER BY a.citation_count DESC
+        """
     if limit:
         sql += f" LIMIT {limit}"
 
@@ -150,6 +171,7 @@ async def _process_papers(all_mode: bool, limit: Optional[int]) -> int:
                 institution=row.institution or "",
                 inferred_company=row.inferred_company or "",
                 papers=papers_map.get(aid, []),
+                sub_category=row.sub_category or "",
             )[:8000]
             if not summary.strip():
                 continue
@@ -206,7 +228,7 @@ async def _process_github(all_mode: bool, limit: Optional[int]) -> int:
         """
 
     sql = f"""
-        SELECT id, email, name, company, bio, location, repos, commit_count, llm_match_reason
+        SELECT id, email, name, company, bio, location, repos, commit_count, llm_match_reason, sub_category, llm_evaluation
         FROM github_authors g
         WHERE email IS NOT NULL AND email != ''
         {where_extra}
@@ -240,6 +262,8 @@ async def _process_github(all_mode: bool, limit: Optional[int]) -> int:
                 repos=row.repos or {},
                 commit_count=row.commit_count or 0,
                 llm_match_reason=row.llm_match_reason or "",
+                sub_category=row.sub_category or "",
+                llm_evaluation=row.llm_evaluation or "",
             )[:8000]
             if not summary.strip():
                 continue

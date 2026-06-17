@@ -8,7 +8,7 @@ from fastapi import APIRouter, BackgroundTasks
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from models.base import async_session
-from services.github_client import search_repos, get_repo_commits, get_user_profile, extract_commit_authors
+from services.github_client import search_repos, get_repo_commits, get_repo_total_commits, get_user_profile, get_user_repos, extract_commit_authors
 from services.author_filter import is_chinese_name
 from services.company_mapper import infer_company
 
@@ -75,8 +75,16 @@ def _parse_commit_date(commit_dict: dict) -> Optional[datetime]:
     return None
 
 
-def _build_github_summary(name, company, bio, location, repos, commit_count, llm_match_reason):
+def _parse_dt(s):
+    if not s:
+        return None
+    return datetime.fromisoformat(s.rstrip("Z")).replace(tzinfo=timezone.utc)
+
+
+def _build_github_summary(name, company, bio, location, repos, commit_count, llm_match_reason, sub_category="", llm_evaluation="", skill_tags=None):
     parts = [f"Name: {name or ''}."]
+    if sub_category:
+        parts.append(f" Category: {sub_category}.")
     if company:
         parts.append(f" Company: {company}.")
     if bio:
@@ -91,12 +99,23 @@ def _build_github_summary(name, company, bio, location, repos, commit_count, llm
             if isinstance(info, dict):
                 desc = (info.get("description") or "")[:100]
                 stars = info.get("stars") or 0
-            items.append(f"{rname} ({stars} stars) — {desc}")
+                lang = info.get("language") or ""
+                topics = info.get("topics") or []
+                suffix = f" [{lang}]" if lang else ""
+                if topics:
+                    suffix += f" ({', '.join(topics[:5])})"
+            items.append(f"{rname} ★{stars}{suffix} — {desc}")
         parts.append(f" Repos: {'; '.join(items)}.")
     if commit_count:
         parts.append(f" Commits: {commit_count}.")
     if llm_match_reason:
         parts.append(f" AI match: {llm_match_reason}.")
+    if llm_evaluation:
+        parts.append(f" Evaluation: {llm_evaluation}.")
+    if skill_tags:
+        all_tags = skill_tags.get("cn", []) + skill_tags.get("en", [])
+        if all_tags:
+            parts.append(f" Tags: {', '.join(all_tags)}.")
     return "".join(parts)
 
 
@@ -163,8 +182,25 @@ async def _process_github_crawl(
                         "description": repo.get("description") or "",
                         "stars": repo["stars"],
                         "html_url": repo["html_url"],
+                        "language": repo.get("language"),
+                        "topics": repo.get("topics", []),
                     }
                 }
+
+                # 写入 github_repos（仓库主表）
+                try:
+                    await session.execute(text("""
+                        INSERT INTO github_repos (repo_full_name, name, owner, description, language, topics, stars, html_url, fork, pushed_at)
+                        VALUES (:rn, :n, :o, :d, :l, :tp, :s, :u, :f, :pa)
+                        ON CONFLICT (repo_full_name) DO NOTHING
+                    """), {
+                        "rn": repo["full_name"], "n": repo["name"], "o": repo["owner"],
+                        "d": repo.get("description", ""), "l": repo.get("language"),
+                        "tp": repo.get("topics", []), "s": repo["stars"],
+                        "u": repo["html_url"], "f": False, "pa": None,
+                    })
+                except Exception:
+                    pass
 
                 phase1_commits = []
                 phase2_commits = []
@@ -287,6 +323,20 @@ async def _process_github_crawl(
                                "co": None, "bl": None, "loc": None, "bi": None,
                                "rn": repo["full_name"], "rps": json.dumps(current_repos, ensure_ascii=False),
                                "sc": sub_category, "ic": infer_company(email), "id": row[0]})
+                        try:
+                            await session.execute(text("""
+                                INSERT INTO github_author_repos (author_id, repo_full_name, is_own, commit_count, recent_commits, first_commit_at, last_commit_at)
+                                VALUES (:aid, :rn, FALSE, :cc, :rc, NOW(), NOW())
+                                ON CONFLICT (author_id, repo_full_name) DO UPDATE
+                                SET commit_count = github_author_repos.commit_count + 1,
+                                    recent_commits = :rc,
+                                    last_commit_at = NOW()
+                            """), {
+                                "aid": str(row[0]), "rn": repo["full_name"],
+                                "cc": 1, "rc": [c.get("commit", {}).get("message", "")[:200] for c in all_commits[:3] if c.get("commit")],
+                            })
+                        except Exception:
+                            pass
                         dedup_count += 1
                         continue
 
@@ -303,7 +353,23 @@ async def _process_github_crawl(
                            "av": entry.get("avatar_url"), "co": None, "bl": None, "loc": None, "bi": None,
                            "sq": query, "sm": search_mode, "sc": sub_category,
                            "rn": repo["full_name"], "rps": json.dumps(repo_info, ensure_ascii=False),
-                           "ic": infer_company(email)})
+                            "ic": infer_company(email)})
+
+                    # 写入关联表
+                    try:
+                        await session.execute(text("""
+                            INSERT INTO github_author_repos (author_id, repo_full_name, is_own, commit_count, recent_commits, first_commit_at, last_commit_at)
+                            VALUES (:aid, :rn, FALSE, :cc, :rc, NOW(), NOW())
+                            ON CONFLICT (author_id, repo_full_name) DO UPDATE
+                            SET commit_count = github_author_repos.commit_count + 1,
+                                recent_commits = :rc,
+                                last_commit_at = NOW()
+                        """), {
+                            "aid": str(author_id), "rn": repo["full_name"],
+                            "cc": 1, "rc": [c.get("commit", {}).get("message", "")[:200] for c in all_commits[:3] if c.get("commit")],
+                        })
+                    except Exception:
+                        pass
 
                     profile = None
                     if gh_username:
@@ -312,11 +378,19 @@ async def _process_github_crawl(
                             if profile:
                                 await session.execute(text("""
                                     UPDATE github_authors SET company = :co, blog = :bl,
-                                        location = :loc, bio = :bi, raw_data = :rd
+                                        location = :loc, bio = :bi, raw_data = :rd,
+                                        followers = :fol, public_repos = :pr,
+                                        hireable = :hir, account_created_at = :aca,
+                                        twitter_username = :tw
                                     WHERE id = :id
                                 """), {"co": profile.get("company"), "bl": profile.get("blog"),
                                        "loc": profile.get("location"), "bi": profile.get("bio"),
-                                       "rd": profile, "id": author_id})
+                                       "rd": profile, "id": author_id,
+                                       "fol": profile.get("followers", 0),
+                                       "pr": profile.get("public_repos", 0),
+                                       "hir": profile.get("hireable"),
+                                       "aca": _parse_dt(profile.get("created_at")),
+                                       "tw": profile.get("twitter_username")})
                         except Exception:
                             pass
 
@@ -328,7 +402,32 @@ async def _process_github_crawl(
                         bio = (profile.get("bio") if profile else None) or ""
                         loc = (profile.get("location") if profile else None) or ""
                         blog = (profile.get("blog") if profile else None) or ""
-                        summary = _build_github_summary(entry.get("name", ""), company, bio, loc, repo_info, 1, None)[:8000]
+
+                        # 爬取个人仓库
+                        personal_repos_list = []
+                        if gh_username:
+                            try:
+                                personal_repos_list = await get_user_repos(gh_username, max_repos=5)
+                                for pr in personal_repos_list:
+                                    await session.execute(text("""
+                                        INSERT INTO github_repos (repo_full_name, name, owner, description, language, topics, stars, html_url, fork, pushed_at)
+                                        VALUES (:rn, :n, :o, :d, :l, :tp, :s, :u, :f, :pa)
+                                        ON CONFLICT (repo_full_name) DO NOTHING
+                                    """), {
+                                        "rn": pr["full_name"], "n": pr["name"], "o": pr["owner"],
+                                        "d": pr["description"], "l": pr["language"],
+                                        "tp": pr["topics"], "s": pr["stars"],
+                                        "u": pr["html_url"], "f": pr["fork"], "pa": pr["pushed_at"],
+                                    })
+                                    await session.execute(text("""
+                                        INSERT INTO github_author_repos (author_id, repo_full_name, is_own, commit_count)
+                                        VALUES (:aid, :rn, TRUE, 0)
+                                        ON CONFLICT (author_id, repo_full_name) DO NOTHING
+                                    """), {"aid": str(author_id), "rn": pr["full_name"]})
+                            except Exception as e:
+                                logger.warning(f"Failed to fetch personal repos for {gh_username}: {e}")
+
+                        summary = _build_github_summary(entry.get("name", ""), company, bio, loc, repo_info, 1, None, sub_category or "", "")[:8000]
                         ce_id = str(uuid.uuid4())
                         await session.execute(text(f"""
                             INSERT INTO candidate_embeddings (id, source_type, source_id, email, name, summary_text, embedding)
@@ -389,12 +488,14 @@ async def _process_github_crawl(
 
             this_repo_people = people_found - repo_people_before
             total_commits = (state.processed_count if state else 0) + len(all_commits)
+            repo_total = await get_repo_total_commits(repo["owner"], repo["name"])
             repo_logs.append({
                 "repo": repo["full_name"],
                 "stars": repo["stars"],
                 "description": (repo.get("description") or "")[:120],
                 "commits_checked": len(all_commits[:max_commits]),
                 "total_commits": total_commits,
+                "repo_total_commits": repo_total,
                 "people_found": this_repo_people,
                 "skipped": False,
                 "skip_reason": None,
@@ -422,10 +523,10 @@ async def _process_github_crawl(
             for row in rows.all():
                 candidate = dict(row._mapping)
                 try:
-                    result = await verify_candidate(candidate, sub_category)
+                    result = await verify_candidate(candidate, target_role=sub_category)
                     await session.execute(
-                        text("UPDATE github_authors SET llm_verified = :v, llm_evaluation = :e, llm_match_reason = :mr, verified_at = NOW(), last_updated = NOW() WHERE id = :id"),
-                        {"v": result.get("verified"), "e": result.get("evaluation"), "mr": result.get("match_reason"), "id": candidate["id"]},
+                        text("UPDATE github_authors SET llm_verified = :v, llm_score = :sc, llm_evaluation = :e, llm_match_reason = :mr, verified_at = NOW(), last_updated = NOW() WHERE id = :id"),
+                        {"v": result.get("verified"), "sc": result.get("score"), "e": result.get("evaluation"), "mr": result.get("match_reason"), "id": candidate["id"]},
                     )
                     await session.commit()
                 except Exception as e:

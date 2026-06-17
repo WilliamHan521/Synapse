@@ -5,7 +5,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from models.base import async_session
 from services.embedding_service import embed_text_cached
-from services.search_service import candidate_vector_search
+from services.search_service import candidate_vector_search, _enrich_github_repos
+from services.search_service import _enrich_github_repos
 
 router = APIRouter(prefix="/api/github", tags=["github"])
 
@@ -35,7 +36,8 @@ def _build_where(req: GithubSearchRequest):
         clauses.append(
             "(email ILIKE :q OR name ILIKE :q OR github_username ILIKE :q"
             " OR company ILIKE :q OR bio ILIKE :q"
-            " OR ARRAY_TO_STRING(repo_names, ' ') ILIKE :q)"
+            " OR ARRAY_TO_STRING(repo_names, ' ') ILIKE :q"
+            " OR skill_tags::text ILIKE :q)"
         )
         params["q"] = f"%{req.query}%"
 
@@ -111,7 +113,9 @@ async def search_github(req: GithubSearchRequest):
                    avatar_url, company, blog, location, bio,
                    search_query, search_mode, repo_names, repos, commit_count,
                    llm_verified, llm_evaluation, llm_match_reason,
-                   sub_category, verified_at, inferred_company
+                   sub_category, verified_at, inferred_company,
+                   skill_tags, llm_score,
+                   followers, public_repos, hireable, account_created_at, twitter_username
             FROM github_authors
             WHERE {where_clause}
             ORDER BY {order_col} DESC
@@ -144,6 +148,16 @@ async def search_github(req: GithubSearchRequest):
             "sub_category": r[19] or "",
             "verified_at": r[20].isoformat() if r[20] else None,
             "inferred_company": r[21] or "",
+            "skill_tags": r[22] if r[22] else {},
+            "llm_score": r[23] if r[23] is not None else None,
+            "followers": r[24] if r[24] is not None else 0,
+            "public_repos": r[25] if r[25] is not None else 0,
+            "hireable": r[26] if r[26] is not None else None,
+            "account_created_at": r[27].isoformat() if r[27] else None,
+            "twitter_username": r[28] or "",
         })
+
+    async with async_session() as enrich_session:
+        await _enrich_github_repos(enrich_session, results)
 
     return {"total": total, "results": results, "_cache_hit": cache_hit}

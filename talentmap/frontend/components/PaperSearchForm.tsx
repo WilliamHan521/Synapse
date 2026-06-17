@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { saveSearchHistory, fetchSearchHistory, fetchSearchHistoryDetail, deleteSearchHistory, deleteAllSearchHistory } from "@/lib/api";
 import type { SearchHistoryItem } from "@/lib/types";
 
@@ -57,6 +57,8 @@ function getSubCategory(): string {
   return "未知";
 }
 
+const SELECTED_HISTORY_KEY = "paper_search_selected_history";
+
 export default function PaperSearchForm({ onSearch, loading, loadingTime }: PaperSearchFormProps) {
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("s2");
@@ -72,7 +74,9 @@ export default function PaperSearchForm({ onSearch, loading, loadingTime }: Pape
   const [saveNameError, setSaveNameError] = useState("");
   const [saving, setSaving] = useState(false);
   const [historyItems, setHistoryItems] = useState<SearchHistoryItem[]>([]);
-  const [selectedHistoryId, setSelectedHistoryId] = useState("");
+  const [selectedHistoryId, setSelectedHistoryId] = useState(() => {
+    try { return localStorage.getItem(SELECTED_HISTORY_KEY) || ""; } catch { return ""; }
+  });
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   const loadItems = useCallback(() => {
@@ -82,6 +86,35 @@ export default function PaperSearchForm({ onSearch, loading, loadingTime }: Pape
   const escapedQuery = useMemo(() => escapeQuery(query), [query]);
 
   useEffect(() => { loadItems(); }, [loadItems]);
+
+  // 持久化 selectedHistoryId
+  useEffect(() => {
+    try {
+      if (selectedHistoryId) localStorage.setItem(SELECTED_HISTORY_KEY, selectedHistoryId);
+      else localStorage.removeItem(SELECTED_HISTORY_KEY);
+    } catch {}
+  }, [selectedHistoryId]);
+
+  // 页面加载时自动恢复上次选中的历史记录
+  const autoRestored = useRef(false);
+  useEffect(() => {
+    if (!selectedHistoryId || autoRestored.current || historyItems.length === 0) return;
+    const exists = historyItems.some(h => h.id === selectedHistoryId);
+    if (!exists) { setSelectedHistoryId(""); return; }
+    autoRestored.current = true;
+    fetchSearchHistoryDetail(selectedHistoryId).then(detail => {
+      const p = detail.search_params as Record<string, unknown>;
+      if (p.query) setQuery(String(p.query));
+      if (p.source) setSource(String(p.source));
+      if (p.max_papers) setMaxPapers(String(p.max_papers));
+      if (p.year_from) setYearFrom(Number(p.year_from));
+      if (p.year_to) setYearTo(Number(p.year_to));
+      if (p.offset !== undefined) setOffset(String(p.offset));
+      if (p.fields_of_study !== undefined) setFieldsOfStudy(String(p.fields_of_study || ""));
+      if (p.skip_embedding !== undefined) setSkipEmbedding(p.skip_embedding ? "true" : "false");
+      if (p.filter_chinese !== undefined) setFilterChinese(p.filter_chinese ? "true" : "false");
+    }).catch(() => {});
+  }, [selectedHistoryId, historyItems]);
 
   const handleSaveClick = useCallback(() => {
     setSaveName("");
@@ -97,7 +130,7 @@ export default function PaperSearchForm({ onSearch, loading, loadingTime }: Pape
     }
     setSaving(true);
     try {
-      await saveSearchHistory({
+      const result = await saveSearchHistory({
         record_name: name,
         tab_type: "academic",
         search_params: {
@@ -113,6 +146,7 @@ export default function PaperSearchForm({ onSearch, loading, loadingTime }: Pape
         },
       });
       setShowSaveDialog(false);
+      setSelectedHistoryId(result.id);
       loadItems();
     } catch (err) {
       setSaveNameError(`保存失败: ${err}`);

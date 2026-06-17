@@ -12,8 +12,10 @@ interface ActionBarProps {
   onClearSelection: () => void;
   onGenerate: (company: string, role: string) => void;
   onSend: (company: string, role: string) => void;
+  onVerify?: () => void;
   generating: boolean;
   sending: boolean;
+  verifying?: boolean;
   hideJobInputs?: boolean;
 }
 
@@ -21,8 +23,8 @@ export default function ActionBar({
   selectedCount, totalCount,
   targetCompany, targetRole, jd,
   onTargetCompanyChange, onTargetRoleChange, onJdChange,
-  onClearSelection, onGenerate, onSend,
-  generating, sending, hideJobInputs,
+  onClearSelection, onGenerate, onSend, onVerify,
+  generating, sending, verifying, hideJobInputs,
 }: ActionBarProps) {
   return (
     <div className="space-y-3">
@@ -64,6 +66,15 @@ export default function ActionBar({
           <button onClick={onClearSelection} className="text-sm text-gray-500 hover:underline">清除</button>
         </div>
         <div className="flex gap-2">
+          {onVerify && (
+            <button
+              onClick={onVerify}
+              disabled={selectedCount === 0 || verifying}
+              className="rounded-lg bg-purple-600 px-4 py-2 text-sm text-white hover:bg-purple-700 disabled:opacity-50"
+            >
+              {verifying ? "验证中..." : `全部验证 (${selectedCount})`}
+            </button>
+          )}
           <button
             onClick={() => onGenerate(targetCompany || "Unknown", targetRole || "Researcher")}
             disabled={selectedCount === 0 || generating}

@@ -12,7 +12,10 @@ import PaperSearchForm from "@/components/PaperSearchForm";
 import type { PaperSearchParams } from "@/components/PaperSearchForm";
 import GithubCrawlForm from "@/components/GithubCrawlForm";
 import type { GithubCrawlParams } from "@/components/GithubCrawlForm";
-import { searchCandidates, academicSearch, searchGithubCandidates, triggerGithubCrawl, triggerEmbeddingBackfill, saveSearchHistory, fetchSearchHistory, fetchSearchHistoryDetail, deleteSearchHistory, deleteAllSearchHistory, generateKeywords, saveKeywords, fetchKeywordHistory, generateDrafts, generateDraftsWithJob, sendOutreach, sendOutreachWithJob, getOutreachTask, createJob, fetchCategories, fetchCompanies, fetchCompanyPeople } from "@/lib/api";
+import { searchCandidates, academicSearch, searchGithubCandidates, triggerGithubCrawl, triggerEmbeddingBackfill, saveSearchHistory, fetchSearchHistory, fetchSearchHistoryDetail, deleteSearchHistory, deleteAllSearchHistory, generateKeywords, saveKeywords, fetchKeywordHistory, generateDrafts, generateDraftsWithJob, sendOutreach, sendOutreachWithJob, getOutreachTask, createJob, fetchCategories, fetchCompanies, fetchCompanyPeople, verifyGithubOneSync } from "@/lib/api";
+import LlmStatus from "@/components/LlmStatus";
+import JobInfoBar from "@/components/JobInfoBar";
+import type { VerifyResult } from "@/lib/types";
 import type { Candidate, Draft, OutreachTask, CategoryGroup, GithubCandidate, KeywordResult, KeywordHistoryItem, SearchHistoryItem } from "@/lib/types";
 import GithubCandidateCard from "@/components/GithubCandidateCard";
 import CompanySearch from "@/components/CompanySearch";
@@ -21,7 +24,7 @@ export default function Home() {
   const [restored, setRestored] = useState(false);
   const initialRestoreDone = useRef(false);
   const [activeView, setActiveView] = useState<"keyword-converter" | "talent-search">("talent-search");
-  const [activeTab, setActiveTab] = useState<'local' | 'academic' | 'github' | 'github-legacy' | 'company'>('academic');
+  const [activeTab, setActiveTab] = useState<'local' | 'academic' | 'github' | 'github-legacy' | 'company'>('local');
 
   const [academicCandidates, setAcademicCandidates] = useState<Candidate[]>([]);
   const [academicPage, setAcademicPage] = useState(1);
@@ -33,7 +36,7 @@ export default function Home() {
 
   const getBatchIdsAndSourceRef = useRef<() => { ids: string[]; src: string }>(() => ({ ids: [], src: "papers" }));
 
-  const [localSearchMode, setLocalSearchMode] = useState<'vector' | 'fulltext'>('vector');
+  const [localSearchMode, setLocalSearchMode] = useState<'vector' | 'fulltext'>('fulltext');
   const [localKeyword, setLocalKeyword] = useState("");
   const [localCompany, setLocalCompany] = useState("");
   const [localSource, setLocalSource] = useState<'papers' | 'github'>('papers');
@@ -53,7 +56,7 @@ export default function Home() {
   const [githubCrawlResults, setGithubCrawlResults] = useState<GithubCandidate[]>([]);
   const [githubCrawlLoading, setGithubCrawlLoading] = useState(false);
   const [githubCrawlLoadingTime, setGithubCrawlLoadingTime] = useState(0);
-  const [githubCrawlRepoLogs, setGithubCrawlRepoLogs] = useState<{ repo: string; stars: number; description: string; commits_checked: number; total_commits: number; people_found: number; skipped: boolean; skip_reason: string | null }[]>([]);
+  const [githubCrawlRepoLogs, setGithubCrawlRepoLogs] = useState<{ repo: string; stars: number; description: string; commits_checked: number; total_commits: number; repo_total_commits?: number; people_found: number; skipped: boolean; skip_reason: string | null }[]>([]);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedGithub, setSelectedGithub] = useState<Set<string>>(new Set());
@@ -61,10 +64,18 @@ export default function Home() {
   const [targetCompany, setTargetCompany] = useState("");
   const [targetRole, setTargetRole] = useState("");
   const [jd, setJd] = useState("");
+  const companyRef = useRef(targetCompany);
+  const roleRef = useRef(targetRole);
+  const jdRef = useRef(jd);
+  useEffect(() => { companyRef.current = targetCompany; }, [targetCompany]);
+  useEffect(() => { roleRef.current = targetRole; }, [targetRole]);
+  useEffect(() => { jdRef.current = jd; }, [jd]);
 
   const [generating, setGenerating] = useState(false);
   const [generatingTime, setGeneratingTime] = useState(0);
   const [sending, setSending] = useState(false);
+  const [verifyingSet, setVerifyingSet] = useState<Set<string>>(new Set());
+  const [verifyResults, setVerifyResults] = useState<Map<string, VerifyResult>>(new Map());
   const [drafts, setDrafts] = useState<Map<string, Draft>>(new Map());
   const [resultMsg, setResultMsg] = useState("");
   const [cacheHit, setCacheHit] = useState(false);
@@ -94,7 +105,9 @@ export default function Home() {
   const [historyList, setHistoryList] = useState<KeywordHistoryItem[]>([]);
 
   const [localHistoryItems, setLocalHistoryItems] = useState<SearchHistoryItem[]>([]);
-  const [localSelectedHistoryId, setLocalSelectedHistoryId] = useState("");
+  const [localSelectedHistoryId, setLocalSelectedHistoryId] = useState(() => {
+    try { return localStorage.getItem("local_search_selected_history") || ""; } catch { return ""; }
+  });
   const [localShowSave, setLocalShowSave] = useState(false);
   const [localSaveName, setLocalSaveName] = useState("");
   const [localSaveError, setLocalSaveError] = useState("");
@@ -156,18 +169,61 @@ export default function Home() {
     setTargetCompany(localStorage.getItem("tm_company") || "");
     setTargetRole(localStorage.getItem("tm_role") || "");
     setJd(localStorage.getItem("tm_jd") || "");
-    const savedTab = localStorage.getItem("tm_active_tab");
-    const savedEmail = localStorage.getItem("tm_email_filter");
-    const savedVerify = localStorage.getItem("tm_verify_filter");
-    const savedCat = localStorage.getItem("tm_selected_category");
-    const savedSub = localStorage.getItem("tm_selected_sub_category");
-    const savedGithubPage = localStorage.getItem("tm_github_page");
-    if (savedTab === 'local' || savedTab === 'academic' || savedTab === 'github' || savedTab === 'company') setActiveTab(savedTab as 'local' | 'academic' | 'github' | 'company');
-    if (savedEmail) setEmailFilter(savedEmail);
-    if (savedVerify) setVerifyFilter(savedVerify);
-    if (savedCat) setSelectedCategory(savedCat);
-    if (savedSub) setSelectedSubCategory(savedSub);
-    if (savedGithubPage) setGithubPage(parseInt(savedGithubPage, 10));
+
+    // 恢复完整页面状态
+    const savedState = localStorage.getItem("tm_page_state");
+    if (savedState) {
+      try {
+        const s = JSON.parse(savedState);
+        if (s.activeTab) setActiveTab(s.activeTab);
+        if (s.emailFilter) setEmailFilter(s.emailFilter);
+        if (s.verifyFilter) setVerifyFilter(s.verifyFilter);
+        if (s.selectedCategory) setSelectedCategory(s.selectedCategory);
+        if (s.selectedSubCategory) setSelectedSubCategory(s.selectedSubCategory);
+        if (s.companyFilter) setCompanyFilter(s.companyFilter);
+        if (s.githubPage) setGithubPage(s.githubPage);
+        if (s.localSearchMode) setLocalSearchMode(s.localSearchMode);
+        if (s.localKeyword !== undefined) setLocalKeyword(s.localKeyword);
+        if (s.localSource) setLocalSource(s.localSource);
+        if (s.localCompany !== undefined) setLocalCompany(s.localCompany);
+        if (s.academic) {
+          if (s.academic.candidates) setAcademicCandidates(s.academic.candidates);
+          if (s.academic.page) setAcademicPage(s.academic.page);
+          if (s.academic.total !== undefined) setAcademicTotal(s.academic.total);
+          if (s.academic.dedupCount !== undefined) setAcademicDedupCount(s.academic.dedupCount);
+        }
+        if (s.local) {
+          if (s.local.candidates) setLocalCandidates(s.local.candidates);
+          if (s.local.githubResults) setLocalGithubResults(s.local.githubResults);
+          if (s.local.page) setLocalPage(s.local.page);
+          if (s.local.total !== undefined) setLocalTotal(s.local.total);
+          if (s.local.githubTotal !== undefined) setLocalGithubTotal(s.local.githubTotal);
+        }
+        if (s.github) {
+          if (s.github.results) setGithubResults(s.github.results);
+          if (s.github.total !== undefined) setGithubTotal(s.github.total);
+        }
+        if (s.crawl) {
+          if (s.crawl.results) setGithubCrawlResults(s.crawl.results);
+          if (s.crawl.repoLogs) setGithubCrawlRepoLogs(s.crawl.repoLogs);
+        }
+        if (s.company) {
+          if (s.company.papers) setCompanyPapers(s.company.papers);
+          if (s.company.github) setCompanyGithub(s.company.github);
+          if (s.company.papersTotal !== undefined) setCompanyPapersTotal(s.company.papersTotal);
+          if (s.company.githubTotal !== undefined) setCompanyGithubTotal(s.company.githubTotal);
+          if (s.company.papersPage) setCompanyPapersPage(s.company.papersPage);
+          if (s.company.githubPage) setCompanyGithubPage(s.company.githubPage);
+          if (s.company.source) setCompanySource(s.company.source);
+          if (s.company.query !== undefined) setCompanyQuery(s.company.query);
+        }
+        if (s.selected) setSelected(new Set(s.selected));
+        if (s.selectedGithub) setSelectedGithub(new Set(s.selectedGithub));
+        if (s.verifyResults) setVerifyResults(new Map(Object.entries(s.verifyResults)));
+        if (s.localSelectedHistoryId) setLocalSelectedHistoryId(s.localSelectedHistoryId);
+      } catch {}
+    }
+
     fetchCategories().then(setCategories);
     fetchCompanies().then(setCompanies);
     setTimeout(() => {
@@ -175,6 +231,78 @@ export default function Home() {
       setRestored(true);
     }, 0);
   }, []);
+
+  // 持久化页面状态到 localStorage（刷新/关闭后保持）
+  useEffect(() => {
+    if (!restored) return;
+    const state: Record<string, unknown> = {
+      activeTab, emailFilter, verifyFilter,
+      selectedCategory, selectedSubCategory, companyFilter,
+      githubPage, localSearchMode, localKeyword, localSource, localCompany,
+    };
+    if (academicCandidates.length || academicTotal) {
+      state.academic = { candidates: academicCandidates, page: academicPage, total: academicTotal, dedupCount: academicDedupCount };
+    }
+    if (localCandidates.length || localGithubResults.length || localTotal || localGithubTotal) {
+      state.local = { candidates: localCandidates, githubResults: localGithubResults, page: localPage, total: localTotal, githubTotal: localGithubTotal };
+    }
+    if (githubResults.length || githubTotal) {
+      state.github = { results: githubResults, total: githubTotal };
+    }
+    if (githubCrawlResults.length || githubCrawlRepoLogs.length) {
+      state.crawl = { results: githubCrawlResults, repoLogs: githubCrawlRepoLogs };
+    }
+    if (companyPapers.length || companyGithub.length) {
+      state.company = { papers: companyPapers, github: companyGithub, papersTotal: companyPapersTotal, githubTotal: companyGithubTotal, papersPage: companyPapersPage, githubPage: companyGithubPage, source: companySource, query: companyQuery };
+    }
+    if (selected.size || selectedGithub.size) {
+      state.selected = Array.from(selected);
+      state.selectedGithub = Array.from(selectedGithub);
+    }
+    if (verifyResults.size) {
+      state.verifyResults = Object.fromEntries(verifyResults);
+    }
+    if (localSelectedHistoryId) {
+      state.localSelectedHistoryId = localSelectedHistoryId;
+    }
+    try {
+      localStorage.setItem("tm_page_state", JSON.stringify(state));
+    } catch {}
+  }, [
+    restored, activeTab, emailFilter, verifyFilter,
+    selectedCategory, selectedSubCategory, companyFilter,
+    githubPage, localSearchMode, localKeyword, localSource, localCompany,
+    academicCandidates, academicPage, academicTotal, academicDedupCount,
+    localCandidates, localGithubResults, localPage, localTotal, localGithubTotal,
+    githubResults, githubTotal,
+    githubCrawlResults, githubCrawlRepoLogs,
+    companyPapers, companyGithub, companyPapersTotal, companyGithubTotal,
+    companyPapersPage, companyGithubPage, companySource, companyQuery,
+    selected, selectedGithub, verifyResults, localSelectedHistoryId,
+  ]);
+
+  // 本地搜索历史持久化 + 自动恢复
+  useEffect(() => {
+    try {
+      if (localSelectedHistoryId) localStorage.setItem("local_search_selected_history", localSelectedHistoryId);
+      else localStorage.removeItem("local_search_selected_history");
+    } catch {}
+  }, [localSelectedHistoryId]);
+
+  // 本地搜索 tab 历史记录自动恢复选中
+  const localAutoRestored = useRef(false);
+  useEffect(() => {
+    if (!localSelectedHistoryId || localAutoRestored.current || localHistoryItems.length === 0) return;
+    const exists = localHistoryItems.some(h => h.id === localSelectedHistoryId);
+    if (!exists) { setLocalSelectedHistoryId(""); return; }
+    localAutoRestored.current = true;
+    fetchSearchHistoryDetail(localSelectedHistoryId).then(detail => {
+      const p = detail.search_params as Record<string, unknown>;
+      if (p.keyword) setLocalKeyword(String(p.keyword));
+      if (p.company) setLocalCompany(String(p.company));
+      if (p.source_type === 'papers' || p.source_type === 'github') setLocalSource(p.source_type as 'papers' | 'github');
+    }).catch(() => {});
+  }, [localSelectedHistoryId, localHistoryItems]);
 
   const handleCompanyChange = useCallback((v: string) => {
     setTargetCompany(v);
@@ -299,7 +427,7 @@ export default function Home() {
     if (!name) { setLocalSaveError("请输入名称"); return; }
     setLocalSaving(true);
     try {
-      await saveSearchHistory({
+      const result = await saveSearchHistory({
         record_name: name,
         tab_type: "local",
         search_params: {
@@ -311,6 +439,7 @@ export default function Home() {
       setLocalShowSave(false);
       setLocalSaveName("");
       setLocalSaveError("");
+      setLocalSelectedHistoryId(result.id);
       fetchSearchHistory("local").then(setLocalHistoryItems);
     } catch (err) { setLocalSaveError(`保存失败: ${err}`); }
     finally { setLocalSaving(false); }
@@ -429,7 +558,7 @@ export default function Home() {
           page, page_size: 20,
           email_filter: "any",
           company: localCompany.trim() || null,
-          use_candidate_vectors: true,
+          use_candidate_vectors: localSearchMode === 'vector',
         });
         setLocalGithubResults(data.results);
         setLocalGithubTotal(data.total);
@@ -759,6 +888,71 @@ export default function Home() {
     }
   }, [targetCompany, targetRole, jd, _stopGenTimer, _ensureJob]);
 
+  const handleVerifyOne = useCallback(async (cid: string) => {
+    const company = companyRef.current || localStorage.getItem("tm_company") || "";
+    const role = roleRef.current || localStorage.getItem("tm_role") || "";
+    const jdVal = jdRef.current || localStorage.getItem("tm_jd") || "";
+    setVerifyingSet((prev) => new Set(prev).add(cid));
+    setVerifyResults((prev) => {
+      const next = new Map(prev);
+      next.delete(cid);
+      return next;
+    });
+    try {
+      const result = await verifyGithubOneSync(cid, company, role, jdVal);
+      if (result) {
+        setVerifyResults((prev) => new Map(prev).set(cid, result));
+        const updateFields = {
+          llm_verified: result.verified,
+          llm_score: result.score,
+          llm_evaluation: result.evaluation || "",
+          llm_match_reason: result.match_reason || "",
+          skill_tags: result.cn_tags ? { cn: result.cn_tags, en: result.en_tags || [] } : undefined,
+        };
+        setGithubCrawlResults((prev) => prev.map(c => c.id === cid ? { ...c, ...updateFields } : c));
+        setGithubResults((prev) => prev.map(c => c.id === cid ? { ...c, ...updateFields } : c));
+        setLocalGithubResults((prev) => prev.map(c => c.id === cid ? { ...c, ...updateFields } : c));
+      } else {
+        setResultMsg(`❌ ${cid.slice(0, 8)} 验证失败`);
+      }
+    } catch {
+      setResultMsg(`❌ ${cid.slice(0, 8)} 验证请求失败`);
+    } finally {
+      setVerifyingSet((prev) => {
+        const next = new Set(prev);
+        next.delete(cid);
+        return next;
+      });
+    }
+  }, [targetCompany, targetRole, jd]);
+
+  const handleVerifyBatch = useCallback(async () => {
+    const company = companyRef.current || localStorage.getItem("tm_company") || "";
+    const role = roleRef.current || localStorage.getItem("tm_role") || "";
+    const jdVal = jdRef.current || localStorage.getItem("tm_jd") || "";
+    const ids = Array.from(selectedGithub);
+    if (ids.length === 0) { setResultMsg("请先选择候选人"); return; }
+    setResultMsg("");
+    let done = 0;
+    for (const cid of ids) {
+      setVerifyingSet((prev) => new Set(prev).add(cid));
+      const result = await verifyGithubOneSync(cid, company, role, jdVal);
+      if (result) {
+        done++;
+        setVerifyResults((prev) => new Map(prev).set(cid, result));
+      } else {
+        setResultMsg(`⚠️ ${cid.slice(0, 8)} 验证失败`);
+      }
+      setVerifyingSet((prev) => {
+        const next = new Set(prev);
+        next.delete(cid);
+        return next;
+      });
+    }
+    setResultMsg(`✅ 验证完成：${done}/${ids.length} 成功`);
+    setSelectedGithub(new Set());
+  }, [selectedGithub, targetCompany, targetRole, jd]);
+
   const handleSendFromPreview = useCallback(async (recordId: string) => {
     const draft = Array.from(drafts.values()).find((d) => d.record_id === recordId);
     if (!draft) return;
@@ -805,8 +999,13 @@ export default function Home() {
       <main className="min-h-screen bg-gray-50">
         <div className="mx-auto max-w-7xl px-4 py-6">
           <div className="mb-6">
-            <h1 className="text-3xl font-bold text-gray-900">TalentMap</h1>
-            <p className="text-gray-600 mt-1">AI 高端人才寻访工具</p>
+            <div className="flex items-center justify-between">
+              <div>
+                <h1 className="text-3xl font-bold text-gray-900">TalentMap</h1>
+                <p className="text-gray-600 mt-1">AI 高端人才寻访工具</p>
+              </div>
+              <LlmStatus />
+            </div>
           </div>
           <div className="flex items-center gap-2 text-sm text-blue-600">
             <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
@@ -824,8 +1023,13 @@ export default function Home() {
     <main className="min-h-screen bg-gray-50">
       <div className="mx-auto max-w-7xl px-4 py-6">
         <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-900">TalentMap</h1>
-          <p className="text-gray-600 mt-1">AI 高端人才寻访工具</p>
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900">TalentMap</h1>
+              <p className="text-gray-600 mt-1">AI 高端人才寻访工具</p>
+            </div>
+            <LlmStatus />
+          </div>
         </div>
 
         <div className="flex gap-6">
@@ -841,6 +1045,14 @@ export default function Home() {
               />
             ) : (
               <>
+                <JobInfoBar
+                  targetCompany={targetCompany}
+                  targetRole={targetRole}
+                  jd={jd}
+                  onCompanyChange={handleCompanyChange}
+                  onRoleChange={handleRoleChange}
+                  onJdChange={handleJdChange}
+                />
                 {/* Tab bar at top */}
                 <div className="flex items-center gap-4 mb-4 border-b pb-2">
                   <button onClick={() => handleTabChange('local')}
@@ -858,15 +1070,7 @@ export default function Home() {
                   <button onClick={() => handleTabChange('github-legacy')}
                     className={`px-3 py-1 rounded ${activeTab === 'github-legacy' ? 'bg-blue-100 text-blue-700 font-semibold' : 'text-gray-500 hover:text-gray-700'}`}
                   >老搜索方式</button>
-                  <div className="ml-auto">
-                    <button onClick={handleBackfill} disabled={backfilling}
-                      className="flex items-center gap-1 px-3 py-1 rounded text-sm border border-amber-300 text-amber-700 hover:bg-amber-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {backfilling ? (
-                        <><svg className="animate-spin h-3 w-3" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>向量化中...</>
-                       ) : "⚡ 全量向量化"}
-                    </button>
-                  </div>
+                  {/* 全量向量化按钮已隐藏 */}
                 </div>
 
                 {/* Academic Tab */}
@@ -973,14 +1177,14 @@ export default function Home() {
                         />
                         <div className="flex items-center gap-4 mt-2">
                           <label className="flex items-center gap-1.5 cursor-pointer">
+                            <input type="radio" name="localSearchMode" checked={localSearchMode === 'fulltext'}
+                              onChange={() => setLocalSearchMode('fulltext')} className="accent-blue-600" />
+                            <span className="text-xs text-gray-600">关键词搜索 <span className="text-amber-600 font-medium">★推荐</span></span>
+                          </label>
+                          <label className="flex items-center gap-1.5 cursor-pointer">
                             <input type="radio" name="localSearchMode" checked={localSearchMode === 'vector'}
                               onChange={() => setLocalSearchMode('vector')} className="accent-blue-600" />
                             <span className="text-xs text-gray-600">语义搜索</span>
-                          </label>
-                          <label className="flex items-center gap-1.5 cursor-pointer">
-                            <input type="radio" name="localSearchMode" checked={localSearchMode === 'fulltext'}
-                              onChange={() => setLocalSearchMode('fulltext')} className="accent-blue-600" />
-                            <span className="text-xs text-gray-600">关键词搜索</span>
                           </label>
                         </div>
                         {localSearchMode === 'vector' ? (
@@ -1128,8 +1332,10 @@ export default function Home() {
                             }}
                             onGenerate={handleGenerateBatch}
                             onSend={handleSendBatch}
+                            onVerify={localSource === 'github' ? handleVerifyBatch : undefined}
                             generating={generating}
                             sending={sending}
+                            verifying={verifyingSet.size > 0}
                             hideJobInputs
                           />
                         </div>
@@ -1180,6 +1386,7 @@ export default function Home() {
                                   key={c.id} candidate={c}
                                   selected={selectedGithub.has(c.id)} onToggle={toggleCandidate}
                                   hasDraft={drafts.has(c.id)} onGenerate={handleGenerateOne} onSend={handleSendOne}
+                                  onVerify={handleVerifyOne} verifyOverride={verifyResults.get(c.id) ?? null} verifyingId={verifyingSet.has(c.id) ? c.id : null}
                                   generating={generating} sending={sending}
                                 />
                               ))}
@@ -1234,11 +1441,11 @@ export default function Home() {
                               <span className="font-medium text-gray-700">{log.repo}</span>
                               <span className="text-gray-400">⭐{log.stars}</span>
                               {!log.skipped && (
-                                <span className="text-gray-500">| commits: {log.commits_checked} | 累计: {log.total_commits} | 找到 {log.people_found} 人</span>
+                                <span className="text-gray-500">| commits: {log.commits_checked} | 累计: {log.total_commits} | 仓库总 commit: {log.repo_total_commits ?? "获取中"} | 找到 {log.people_found} 人</span>
                               )}
                               {log.skipped && <span className="text-gray-400">— {log.skip_reason}</span>}
                               {log.description && (
-                                <span className="text-gray-300 truncate max-w-[240px]">— {log.description}</span>
+                                <span className="text-gray-300 line-clamp-2 max-w-[320px]">— {log.description}</span>
                               )}
                             </div>
                           ))}
@@ -1284,8 +1491,10 @@ export default function Home() {
                             onClearSelection={() => setSelectedGithub(new Set())}
                             onGenerate={handleGenerateBatch}
                             onSend={handleSendBatch}
+                            onVerify={handleVerifyBatch}
                             generating={generating}
                             sending={sending}
+                            verifying={verifyingSet.size > 0}
                             hideJobInputs
                           />
                         </div>
@@ -1297,7 +1506,7 @@ export default function Home() {
                                 <GithubCandidateCard
                                   key={c.id} candidate={c}
                                   selected={selectedGithub.has(c.id)} onToggle={toggleCandidate}
-                                  hasDraft={drafts.has(c.id)} onGenerate={handleGenerateOne} onSend={handleSendOne}
+                                  hasDraft={drafts.has(c.id)} onGenerate={handleGenerateOne} onSend={handleSendOne} onVerify={handleVerifyOne} verifyOverride={verifyResults.get(c.id) ?? null} verifyingId={verifyingSet.has(c.id) ? c.id : null}
                                   generating={generating} sending={sending}
                                 />
                               ))}
@@ -1310,6 +1519,7 @@ export default function Home() {
                                 </div>
                               </div>
                             )}
+
                           </div>
                         )}
                       </>
@@ -1398,10 +1608,16 @@ export default function Home() {
                             onClearSelection={() => setSelectedGithub(new Set())}
                             onGenerate={handleGenerateBatch}
                             onSend={handleSendBatch}
+                            onVerify={handleVerifyBatch}
                             generating={generating}
                             sending={sending}
+                            verifying={verifyingSet.size > 0}
+                            hideJobInputs
                           />
                         </div>
+
+
+
 
                         {githubResults.length > 0 && (
                           <div className="mt-4 flex gap-6">
@@ -1410,7 +1626,7 @@ export default function Home() {
                                 <GithubCandidateCard
                                   key={c.id} candidate={c}
                                   selected={selectedGithub.has(c.id)} onToggle={toggleCandidate}
-                                  hasDraft={drafts.has(c.id)} onGenerate={handleGenerateOne} onSend={handleSendOne}
+                                  hasDraft={drafts.has(c.id)} onGenerate={handleGenerateOne} onSend={handleSendOne} onVerify={handleVerifyOne} verifyOverride={verifyResults.get(c.id) ?? null} verifyingId={verifyingSet.has(c.id) ? c.id : null}
                                   generating={generating} sending={sending}
                                 />
                               ))}
@@ -1495,8 +1711,10 @@ export default function Home() {
                         }}
                         onGenerate={handleGenerateBatch}
                         onSend={handleSendBatch}
+                        onVerify={companySource === "github" ? handleVerifyBatch : undefined}
                         generating={generating}
                         sending={sending}
+                        verifying={verifyingSet.size > 0}
                         hideJobInputs
                       />
                     </div>
@@ -1516,8 +1734,10 @@ export default function Home() {
                         onClearSelection={() => { setSelected(new Set()); setSelectedGithub(new Set()); }}
                         onGenerate={handleGenerateBatch}
                         onSend={handleSendBatch}
+                        onVerify={handleVerifyBatch}
                         generating={generating}
                         sending={sending}
+                        verifying={verifyingSet.size > 0}
                         hideJobInputs
                       />
                     </div>
@@ -1572,13 +1792,13 @@ export default function Home() {
                           <div className="space-y-3">
                             {companyGithub.map((c) => (
                               <GithubCandidateCard
-                                key={c.id} candidate={c}
-                                selected={selectedGithub.has(c.id)} onToggle={toggleCandidate}
-                                hasDraft={drafts.has(c.id)} onGenerate={handleGenerateOne} onSend={handleSendOne}
-                                generating={generating} sending={sending}
-                              />
-                            ))}
-                          </div>
+                                  key={c.id} candidate={c}
+                                  selected={selectedGithub.has(c.id)} onToggle={toggleCandidate}
+                                  hasDraft={drafts.has(c.id)} onGenerate={handleGenerateOne} onSend={handleSendOne} onVerify={handleVerifyOne} verifyOverride={verifyResults.get(c.id) ?? null} verifyingId={verifyingSet.has(c.id) ? c.id : null}
+                                  generating={generating} sending={sending}
+                                />
+                              ))}
+                            </div>
                           {companyGithubTotal > 20 && (
                             <div className="flex items-center justify-center gap-1 pt-3 pb-1">
                               <button onClick={() => handleCompanyGithubPageChange(companyGithubPage - 1)} disabled={companyGithubPage <= 1}

@@ -5,8 +5,8 @@ from models.database import (
     Institution, Topic, Author, Paper, AuthorPaper,
     AuthorTopic, AuthorRelation, PaperCitation, SendJob,
     TalentCategory, PaperCategory, AuthorCategory, OutreachRecord,
-    GithubAuthor, GithubRepoState, GithubSearchHistory,
-    KeywordConversionRecord, CandidateEmbedding, SearchHistory
+    GithubAuthor, GithubAuthorRepo, GithubRepo, GithubRepoState, GithubSearchHistory,
+    KeywordConversionRecord, CandidateEmbedding, SearchHistory, JobPreset
 )
 
 async def init_db():
@@ -55,6 +55,8 @@ async def init_db():
         await conn.execute(text("ALTER TABLE github_authors ADD COLUMN IF NOT EXISTS llm_verified BOOLEAN DEFAULT NULL"))
         await conn.execute(text("ALTER TABLE github_authors ADD COLUMN IF NOT EXISTS llm_evaluation TEXT"))
         await conn.execute(text("ALTER TABLE github_authors ADD COLUMN IF NOT EXISTS llm_match_reason TEXT"))
+        await conn.execute(text("ALTER TABLE github_authors ADD COLUMN IF NOT EXISTS llm_score INTEGER"))
+        await conn.execute(text("ALTER TABLE github_authors ADD COLUMN IF NOT EXISTS skill_tags JSON DEFAULT '{}'::json"))
 
     async with engine.begin() as conn:
         await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_outreach_job_id ON outreach_records(job_id)"))
@@ -307,6 +309,41 @@ async def init_db():
         await conn.execute(text("COMMENT ON COLUMN query_embedding_cache.hit_count IS '命中次数'"))
         await conn.execute(text("COMMENT ON COLUMN query_embedding_cache.created_at IS '首次创建时间'"))
         await conn.execute(text("COMMENT ON COLUMN query_embedding_cache.last_used_at IS '最后使用时间'"))
+
+        # 新表：github_repos + github_author_repos
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS github_repos (
+                repo_full_name TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                owner TEXT NOT NULL,
+                description TEXT,
+                language TEXT,
+                topics TEXT[] DEFAULT '{}',
+                stars INTEGER DEFAULT 0,
+                html_url TEXT,
+                fork BOOLEAN DEFAULT FALSE,
+                pushed_at TIMESTAMPTZ,
+                crawled_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """))
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS github_author_repos (
+                author_id UUID REFERENCES github_authors(id) ON DELETE CASCADE,
+                repo_full_name TEXT REFERENCES github_repos(repo_full_name),
+                is_own BOOLEAN DEFAULT FALSE,
+                commit_count INTEGER DEFAULT 0,
+                recent_commits TEXT[] DEFAULT '{}',
+                first_commit_at TIMESTAMPTZ,
+                last_commit_at TIMESTAMPTZ,
+                PRIMARY KEY (author_id, repo_full_name)
+            )
+        """))
+        # github_authors 新增字段
+        await conn.execute(text("ALTER TABLE github_authors ADD COLUMN IF NOT EXISTS followers INTEGER DEFAULT 0"))
+        await conn.execute(text("ALTER TABLE github_authors ADD COLUMN IF NOT EXISTS public_repos INTEGER DEFAULT 0"))
+        await conn.execute(text("ALTER TABLE github_authors ADD COLUMN IF NOT EXISTS hireable BOOLEAN DEFAULT NULL"))
+        await conn.execute(text("ALTER TABLE github_authors ADD COLUMN IF NOT EXISTS account_created_at TIMESTAMPTZ"))
+        await conn.execute(text("ALTER TABLE github_authors ADD COLUMN IF NOT EXISTS twitter_username TEXT"))
     print("Database initialized successfully.")
 
 if __name__ == "__main__":

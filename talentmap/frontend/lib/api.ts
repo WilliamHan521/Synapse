@@ -1,4 +1,4 @@
-import type { SearchResult, AcademicSearchResult, OutreachTask, OutreachRecord, GenerateResult, SendJob, CategoryGroup, GithubCandidate, KeywordInput, KeywordResult, KeywordSaveInput, KeywordSaveResult, KeywordHistoryItem, KeywordHistoryDetail, CrawlResponse, SearchHistoryItem, SearchHistoryDetail, CompanyInfo, CompanyPeopleResult } from "./types";
+import type { SearchResult, AcademicSearchResult, OutreachTask, OutreachRecord, GenerateResult, SendJob, CategoryGroup, GithubCandidate, KeywordInput, KeywordResult, KeywordSaveInput, KeywordSaveResult, KeywordHistoryItem, KeywordHistoryDetail, CrawlResponse, SearchHistoryItem, SearchHistoryDetail, CompanyInfo, CompanyPeopleResult, LlmHealth, JobPreset, VerifyResult } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -412,4 +412,80 @@ export async function getOutreachRecords(page = 1, status?: string): Promise<Out
   const res = await fetch(`${API_BASE}/api/outreach/records?${params}`);
   if (!res.ok) return [];
   return res.json();
+}
+
+export async function fetchLLMHealth(): Promise<LlmHealth> {
+  try {
+    const res = await fetch(`${API_BASE}/api/health/llm`);
+    if (!res.ok) return { status: "disconnected", error: res.statusText };
+    return res.json();
+  } catch (e) {
+    return { status: "disconnected", error: String(e) };
+  }
+}
+
+// --- Job Presets ---
+
+export async function fetchJobPresets(): Promise<JobPreset[]> {
+  try {
+    const res = await fetch(`${API_BASE}/api/job-presets`);
+    if (!res.ok) return [];
+    return res.json();
+  } catch { return []; }
+}
+
+export async function saveJobPreset(name: string, company: string, role: string, jd: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${API_BASE}/api/job-presets`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, company, role, jd }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.id;
+  } catch { return null; }
+}
+
+export async function updateJobPreset(id: string, name: string, company: string, role: string, jd: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/api/job-presets/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, company, role, jd }),
+    });
+    return res.ok;
+  } catch { return false; }
+}
+
+export async function deleteJobPreset(id: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/api/job-presets/${id}`, { method: "DELETE" });
+    return res.ok;
+  } catch { return false; }
+}
+
+export async function deleteAllJobPresets(): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/api/job-presets`, { method: "DELETE" });
+    return res.ok;
+  } catch { return false; }
+}
+
+// --- GitHub Verify (Sync) ---
+
+export async function verifyGithubOneSync(candidateId: string, targetCompany: string = "", targetRole: string = "", jd: string = ""): Promise<VerifyResult | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90000);
+  try {
+    const res = await fetch(`${API_BASE}/api/github/verify-one`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ candidate_id: candidateId, target_company: targetCompany, target_role: targetRole, jd }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    return res.json();
+  } catch { return null; }
+  finally { clearTimeout(timer); }
 }

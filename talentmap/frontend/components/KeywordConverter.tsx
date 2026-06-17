@@ -30,6 +30,7 @@ interface KeywordConverterProps {
 }
 
 const STORAGE_KEY = "kw_converter_last_input";
+const SELECTED_HISTORY_KEY = "kw_converter_selected_history";
 
 export default function KeywordConverter({
   onGenerate,
@@ -52,9 +53,12 @@ export default function KeywordConverter({
   const [saveNameError, setSaveNameError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
+  const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(() => {
+    try { return localStorage.getItem(SELECTED_HISTORY_KEY); } catch { return null; }
+  });
   const [confirmDelete, setConfirmDelete] = useState<"single" | "all" | null>(null);
   const formRestoring = useRef(false);
+  const autoRestored = useRef(false);
 
   useEffect(() => {
     try {
@@ -83,6 +87,47 @@ export default function KeywordConverter({
   }, [keyword, companyName, jobTitle, jobJd, additionalInfo]);
 
   useEffect(() => { persistForm(); }, [persistForm]);
+
+  // 持久化 selectedHistoryId 到 localStorage
+  useEffect(() => {
+    try {
+      if (selectedHistoryId) localStorage.setItem(SELECTED_HISTORY_KEY, selectedHistoryId);
+      else localStorage.removeItem(SELECTED_HISTORY_KEY);
+    } catch {}
+  }, [selectedHistoryId]);
+
+  // 页面加载时自动恢复上次选中的历史记录
+  useEffect(() => {
+    if (!selectedHistoryId || autoRestored.current || historyList.length === 0) return;
+    const exists = historyList.some(h => h.id === selectedHistoryId);
+    if (!exists) { setSelectedHistoryId(null); return; }
+    autoRestored.current = true;
+    fetchKeywordHistoryDetail(selectedHistoryId).then(detail => {
+      formRestoring.current = true;
+      setKeyword(detail.keyword || "");
+      setCompanyName(detail.company_name || "");
+      setJobTitle(detail.job_title || "");
+      setJobJd(detail.job_jd || "");
+      setAdditionalInfo(detail.additional_info || "");
+      setError("");
+      const hasKeywords =
+        detail.general_keywords?.length > 0 ||
+        detail.github_keywords?.length > 0 ||
+        detail.s2_keywords?.length > 0 ||
+        detail.competitor_companies?.length > 0;
+      if (hasKeywords) {
+        setResult({
+          general_keywords: detail.general_keywords || [],
+          github_keywords: detail.github_keywords || [],
+          s2_keywords: detail.s2_keywords || [],
+          competitor_companies: detail.competitor_companies || [],
+        });
+      } else {
+        setResult(null);
+      }
+      setTimeout(() => { formRestoring.current = false; }, 0);
+    }).catch(() => {});
+  }, [selectedHistoryId, historyList]);
 
   const copyToClipboard = useCallback(async (text: string) => {
     try {

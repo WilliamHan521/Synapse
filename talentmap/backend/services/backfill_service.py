@@ -9,8 +9,10 @@ logger = logging.getLogger(__name__)
 BATCH_SIZE = 10
 
 
-def _build_papers_summary(name, keywords, institution, inferred_company, papers):
+def _build_papers_summary(name, keywords, institution, inferred_company, papers, sub_category=""):
     parts = [f"Name: {name or ''}."]
+    if sub_category:
+        parts.append(f" Category: {sub_category}.")
     if keywords:
         parts.append(f" Keywords: {', '.join(keywords)}.")
     if institution:
@@ -29,8 +31,10 @@ def _build_papers_summary(name, keywords, institution, inferred_company, papers)
     return "".join(parts)
 
 
-def _build_github_summary(name, company, bio, location, repos, commit_count, llm_match_reason):
+def _build_github_summary(name, company, bio, location, repos, commit_count, llm_match_reason, sub_category="", llm_evaluation="", skill_tags=None):
     parts = [f"Name: {name or ''}."]
+    if sub_category:
+        parts.append(f" Category: {sub_category}.")
     if company:
         parts.append(f" Company: {company}.")
     if bio:
@@ -45,12 +49,23 @@ def _build_github_summary(name, company, bio, location, repos, commit_count, llm
             if isinstance(info, dict):
                 desc = (info.get("description") or "")[:100]
                 stars = info.get("stars") or 0
-            items.append(f"{rname} ({stars} stars) — {desc}")
+                lang = info.get("language") or ""
+                topics = info.get("topics") or []
+                suffix = f" [{lang}]" if lang else ""
+                if topics:
+                    suffix += f" ({', '.join(topics[:5])})"
+            items.append(f"{rname} ★{stars}{suffix} — {desc}")
         parts.append(f" Repos: {'; '.join(items)}.")
     if commit_count:
         parts.append(f" Commits: {commit_count}.")
     if llm_match_reason:
         parts.append(f" AI match: {llm_match_reason}.")
+    if llm_evaluation:
+        parts.append(f" Evaluation: {llm_evaluation}.")
+    if skill_tags:
+        all_tags = skill_tags.get("cn", []) + skill_tags.get("en", [])
+        if all_tags:
+            parts.append(f" Tags: {', '.join(all_tags)}.")
     return "".join(parts)
 
 
@@ -62,9 +77,11 @@ async def full_backfill() -> dict:
         rows = (await conn.execute(text("""
             SELECT a.id, a.name, a.keywords, a.email,
                    COALESCE(a.inferred_company, '') AS inferred_company,
-                   COALESCE(ins.name, '') AS institution
+                   COALESCE(ins.name, '') AS institution,
+                   COALESCE(ac.sub_category, '') AS sub_category
             FROM authors a
             LEFT JOIN institutions ins ON ins.id = a.institution_id
+            LEFT JOIN author_categories ac ON ac.author_id = a.id
             WHERE a.email IS NOT NULL AND a.email != ''
               AND NOT EXISTS (
                   SELECT 1 FROM candidate_embeddings ce
@@ -100,7 +117,7 @@ async def full_backfill() -> dict:
             texts = []
             for row in batch:
                 aid = str(row.id)
-                summary = _build_papers_summary(row.name or "", row.keywords or [], row.institution or "", row.inferred_company or "", papers_map.get(aid, []))[:8000]
+                summary = _build_papers_summary(row.name or "", row.keywords or [], row.institution or "", row.inferred_company or "", papers_map.get(aid, []), row.sub_category or "")[:8000]
                 if summary.strip():
                     texts.append(summary)
                     records.append((aid, row.email, row.name or "", summary))
@@ -134,7 +151,7 @@ async def full_backfill() -> dict:
 
     async with engine.begin() as conn:
         rows = (await conn.execute(text("""
-            SELECT id, email, name, company, bio, location, repos, commit_count, llm_match_reason
+            SELECT id, email, name, company, bio, location, repos, commit_count, llm_match_reason, sub_category, llm_evaluation
             FROM github_authors
             WHERE email IS NOT NULL AND email != ''
               AND NOT EXISTS (
@@ -152,7 +169,7 @@ async def full_backfill() -> dict:
             records = []
             texts = []
             for row in batch:
-                summary = _build_github_summary(row.name or "", row.company or "", row.bio or "", row.location or "", row.repos or {}, row.commit_count or 0, row.llm_match_reason or "")[:8000]
+                summary = _build_github_summary(row.name or "", row.company or "", row.bio or "", row.location or "", row.repos or {}, row.commit_count or 0, row.llm_match_reason or "", row.sub_category or "", row.llm_evaluation or "")[:8000]
                 if summary.strip():
                     texts.append(summary)
                     records.append((str(row.id), row.email, row.name or "", summary))

@@ -93,6 +93,11 @@ export interface RepoInfo {
   description: string;
   stars: number;
   html_url: string;
+  language?: string;
+  topics?: string[];
+  repo_full_name?: string;
+  commit_count?: number;
+  recent_commits?: string[];
 }
 
 export interface KeywordInput {
@@ -209,7 +214,40 @@ export interface GithubCandidate {
   llm_verified: boolean | null;
   llm_evaluation: string;
   llm_match_reason: string;
+  llm_score: number | null;
   sub_category: string;
   verified_at: string | null;
   inferred_company: string;
+  skill_tags?: { cn?: string[]; en?: string[] };
+  followers?: number;
+  public_repos?: number;
+  hireable?: boolean | null;
+  account_created_at?: string | null;
+  own_repos?: RepoInfo[];
+  contrib_repos?: RepoInfo[];
+}
+
+export interface LlmHealth {
+  status: "connected" | "disconnected";
+  provider?: string;
+  model?: string;
+  error?: string;
+}
+
+export interface JobPreset {
+  id: string;
+  name: string;
+  company: string;
+  role: string;
+  jd: string;
+  created_at: string | null;
+}
+
+export interface VerifyResult {
+  verified: boolean | null;
+  score?: number | null;
+  match_reason: string;
+  evaluation: string;
+  cn_tags?: string[];
+  en_tags?: string[];
 }

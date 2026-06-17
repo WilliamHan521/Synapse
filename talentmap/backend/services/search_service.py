@@ -2,6 +2,60 @@ import re
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+
+async def _enrich_github_repos(session: AsyncSession, results: list[dict]):
+    """批量查询 own_repos / contrib_repos 并注入搜索结果"""
+    ids = [r["id"] for r in results]
+    if not ids:
+        return
+
+    own_map: dict[str, list] = {}
+    contrib_map: dict[str, list] = {}
+
+    own_rows = (await session.execute(text("""
+        SELECT gar.author_id, gr.repo_full_name, gr.name, gr.owner,
+               gr.description, gr.language, gr.topics, gr.stars, gr.html_url,
+               gar.recent_commits, gar.commit_count
+        FROM github_author_repos gar
+        JOIN github_repos gr ON gr.repo_full_name = gar.repo_full_name
+        WHERE gar.author_id = ANY(:ids) AND gar.is_own = TRUE
+        ORDER BY gr.stars DESC
+    """), {"ids": ids})).all()
+    for r in own_rows:
+        aid = str(r[0])
+        own_map.setdefault(aid, []).append({
+            "repo_full_name": r[1], "description": r[4] or "",
+            "language": r[5], "topics": r[6] or [],
+            "stars": r[7] or 0,
+            "html_url": r[8] or "",
+            "recent_commits": r[9] or [],
+            "commit_count": r[10] or 0,
+        })
+
+    contrib_rows = (await session.execute(text("""
+        SELECT gar.author_id, gr.repo_full_name, gr.name, gr.owner,
+               gr.description, gr.language, gr.topics, gr.stars, gr.html_url,
+               gar.recent_commits, gar.commit_count
+        FROM github_author_repos gar
+        JOIN github_repos gr ON gr.repo_full_name = gar.repo_full_name
+        WHERE gar.author_id = ANY(:ids) AND gar.is_own = FALSE
+        ORDER BY gr.stars DESC
+    """), {"ids": ids})).all()
+    for r in contrib_rows:
+        aid = str(r[0])
+        contrib_map.setdefault(aid, []).append({
+            "repo_full_name": r[1], "description": r[4] or "",
+            "language": r[5], "topics": r[6] or [],
+            "stars": r[7] or 0,
+            "html_url": r[8] or "",
+            "recent_commits": r[9] or [],
+            "commit_count": r[10] or 0,
+        })
+
+    for r in results:
+        r["own_repos"] = own_map.get(r["id"], [])
+        r["contrib_repos"] = contrib_map.get(r["id"], [])
+
 _EMAIL_OK = ("available", "inferred", "found")
 
 _CHINESE_RE = re.compile(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]")
@@ -160,7 +214,9 @@ async def candidate_vector_search(
                    avatar_url, company, blog, location, bio,
                    search_query, search_mode, repo_names, repos, commit_count,
                    llm_verified, llm_evaluation, llm_match_reason,
-                   sub_category, verified_at, inferred_company
+                   sub_category, verified_at, inferred_company,
+                   skill_tags, llm_score,
+                   followers, public_repos, hireable, account_created_at, twitter_username
             FROM github_authors
             WHERE id = ANY(:ids)
         """), {"ids": ids})).all()
@@ -194,7 +250,15 @@ async def candidate_vector_search(
                 "sub_category": gr[19] or "",
                 "verified_at": gr[20].isoformat() if gr[20] else None,
                 "inferred_company": gr[21] or "",
+                "skill_tags": gr[22] if gr[22] else {},
+                "llm_score": gr[23] if gr[23] is not None else None,
+                "followers": gr[24] if gr[24] is not None else 0,
+                "public_repos": gr[25] if gr[25] is not None else 0,
+                "hireable": gr[26] if gr[26] is not None else None,
+                "account_created_at": gr[27].isoformat() if gr[27] else None,
+                "twitter_username": gr[28] or "",
             })
+        await _enrich_github_repos(session, results)
         return results, count
 
     return [], count
@@ -321,7 +385,9 @@ async def fulltext_candidate_search(
                    avatar_url, company, blog, location, bio,
                    search_query, search_mode, repo_names, repos, commit_count,
                    llm_verified, llm_evaluation, llm_match_reason,
-                   sub_category, verified_at, inferred_company
+                   sub_category, verified_at, inferred_company,
+                   skill_tags, llm_score,
+                   followers, public_repos, hireable, account_created_at, twitter_username
             FROM github_authors
             WHERE id = ANY(:ids)
         """), {"ids": ids})).all()
@@ -355,7 +421,15 @@ async def fulltext_candidate_search(
                 "sub_category": gr[19] or "",
                 "verified_at": gr[20].isoformat() if gr[20] else None,
                 "inferred_company": gr[21] or "",
+                "skill_tags": gr[22] if gr[22] else {},
+                "llm_score": gr[23] if gr[23] is not None else None,
+                "followers": gr[24] if gr[24] is not None else 0,
+                "public_repos": gr[25] if gr[25] is not None else 0,
+                "hireable": gr[26] if gr[26] is not None else None,
+                "account_created_at": gr[27].isoformat() if gr[27] else None,
+                "twitter_username": gr[28] or "",
             })
+        await _enrich_github_repos(session, results)
         return results, count
 
     return [], count

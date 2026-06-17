@@ -10,13 +10,19 @@ logger = logging.getLogger(__name__)
 
 _client: Optional[AsyncOpenAI] = None
 
-# opencode session 复用
-_opencode_session_id: Optional[str] = None
-_opencode_msg_count: int = 0
-_opencode_semaphore = asyncio.Semaphore(2)
 _opencode_http: Optional[httpx.AsyncClient] = None
-_OP_MAX_MSGS = 5
-_OP_MAX_RETRIES = 3
+_OP_MAX_RETRIES = 2
+
+
+async def get_opencode_health() -> dict:
+    if settings.llm_provider != "opencode":
+        return {"status": "disconnected", "provider": settings.llm_provider, "model": settings.llm_model}
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as cli:
+            await cli.get(f"{settings.opencode_url}/health")
+        return {"status": "connected", "provider": "opencode", "model": settings.opencode_model}
+    except Exception as e:
+        return {"status": "disconnected", "error": str(e)}
 
 _PROMPT_FILE = Path(__file__).resolve().parent.parent.parent / "prompts" / "outreach_prompt.txt"
 if _PROMPT_FILE.exists():
@@ -67,43 +73,31 @@ def _get_openai_client() -> AsyncOpenAI:
     return _client
 
 
-async def _close_opencode_session():
-    global _opencode_session_id
-    if _opencode_session_id is None:
-        return
-    try:
-        await _opencode_http.delete(f"/session/{_opencode_session_id}")
-    except Exception:
-        pass
-    _opencode_session_id = None
-
-
-async def _ensure_opencode_session():
-    global _opencode_session_id, _opencode_msg_count, _opencode_http
-    if _opencode_session_id is not None and _opencode_msg_count < _OP_MAX_MSGS:
-        return
-    if _opencode_session_id is not None:
-        logger.info(f"opencode session {_opencode_session_id} 已达 {_opencode_msg_count} 次, 轮换新 session")
-        await _close_opencode_session()
-    if _opencode_http is None:
-        _opencode_http = httpx.AsyncClient(base_url=settings.opencode_url, timeout=600.0)
-    session_resp = await _opencode_http.post("/session", json={})
-    session_resp.raise_for_status()
-    _opencode_session_id = session_resp.json()["id"]
-    _opencode_msg_count = 0
-    logger.info(f"opencode 新 session 已创建: {_opencode_session_id}")
-
-
 async def _generate_via_opencode(system_prompt: str, user_prompt: str) -> Optional[str]:
-    global _opencode_msg_count
+    global _opencode_http
     provider, model_id = settings.opencode_model.split("/", 1)
+    if _opencode_http is None:
+        _opencode_http = httpx.AsyncClient(base_url=settings.opencode_url, timeout=180.0)
 
-    async with _opencode_semaphore:
+    session_id = None
+    result: Optional[str] = None
+    try:
         for attempt in range(_OP_MAX_RETRIES + 1):
-            await _ensure_opencode_session()
+            if session_id is None:
+                try:
+                    session_resp = await _opencode_http.post("/session", json={})
+                    session_resp.raise_for_status()
+                    session_id = session_resp.json()["id"]
+                except Exception as e:
+                    logger.error(f"opencode session 创建失败: {e}")
+                    if attempt < _OP_MAX_RETRIES:
+                        await asyncio.sleep(5 * (2 ** attempt))
+                        continue
+                    return None
+
             try:
                 msg_resp = await _opencode_http.post(
-                    f"/session/{_opencode_session_id}/message",
+                    f"/session/{session_id}/message",
                     json={
                         "model": {"providerID": provider, "modelID": model_id},
                         "system": system_prompt,
@@ -112,41 +106,47 @@ async def _generate_via_opencode(system_prompt: str, user_prompt: str) -> Option
                 )
                 if msg_resp.status_code == 429:
                     retry_after = int(msg_resp.headers.get("retry-after", 30))
-                    logger.warning(
-                        f"opencode 429 限速, 等待 {retry_after}s 后重试 (第 {attempt + 1}/{_OP_MAX_RETRIES} 次)"
-                    )
+                    logger.warning(f"opencode 429 限速, 等待 {retry_after}s (第 {attempt + 1} 次)")
                     if attempt < _OP_MAX_RETRIES:
+                        try:
+                            await _opencode_http.delete(f"/session/{session_id}")
+                        except Exception:
+                            pass
+                        session_id = None
                         await asyncio.sleep(retry_after * (2 ** attempt))
                         continue
-                    else:
-                        logger.error(f"opencode 429 限速超过最大重试次数, 放弃请求")
-                        return None
+                    logger.error("opencode 429 超过最大重试次数")
+                    return None
 
                 msg_resp.raise_for_status()
                 data = msg_resp.json()
-
-                _opencode_msg_count += 1
-                assistant_parts = [
-                    p for p in data.get("parts", [])
-                    if p.get("type") == "text" and p.get("text")
-                ]
-                return "".join(p.get("text", "") for p in assistant_parts)
+                parts = [p.get("text", "") for p in data.get("parts", []) if p.get("type") == "text"]
+                result = "".join(parts)
+                return result
 
             except (httpx.ConnectError, httpx.TimeoutException) as e:
-                logger.error(f"❌ opencode server 连接失败: {type(e).__name__}: {e}")
-                await _close_opencode_session()
+                logger.error(f"opencode 连接失败: {e}")
+                try:
+                    await _opencode_http.delete(f"/session/{session_id}")
+                except Exception:
+                    pass
+                session_id = None
                 if attempt < _OP_MAX_RETRIES:
                     backoff = 5 * (2 ** attempt)
-                    logger.info(f"等待 {backoff}s 后重试 (第 {attempt + 1}/{_OP_MAX_RETRIES} 次)")
                     await asyncio.sleep(backoff)
                     continue
                 return None
 
             except httpx.HTTPStatusError as e:
-                body = e.response.text[:200] if e.response else ""
-                logger.error(f"❌ opencode HTTP {e.response.status_code}: {body}")
-                await _close_opencode_session()
+                logger.error(f"opencode HTTP {e.response.status_code}: {e.response.text[:200]}")
                 return None
+    finally:
+        if session_id:
+            try:
+                await _opencode_http.delete(f"/session/{session_id}")
+            except Exception:
+                pass
+    return None
 
 
 async def _generate_via_openai(system_prompt: str, user_prompt: str, model: Optional[str] = None) -> str:

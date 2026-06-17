@@ -84,7 +84,12 @@ async def generate_keywords(input_data: KeywordGenerateInput) -> KeywordGenerate
     )
     if not llm_response:
         raise HTTPException(status_code=500, detail="LLM 返回空响应")
-    cleaned = re.sub(r'^```json\s*', '', llm_response.strip())
+    m = re.search(r'\{.*\}', llm_response, re.DOTALL)
+    if not m:
+        logger.error(f"LLM 返回无 JSON (raw): {llm_response[:300]}")
+        raise HTTPException(status_code=500, detail="LLM 返回无 JSON 结构")
+    cleaned = m.group(0)
+    cleaned = re.sub(r'^```json\s*', '', cleaned)
     cleaned = re.sub(r'\s*```$', '', cleaned)
     try:
         parsed = json.loads(cleaned)
