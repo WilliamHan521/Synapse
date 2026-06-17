@@ -50,7 +50,7 @@ async def search_papers(
         "limit": limit,
         "offset": offset,
         "year": year_str,
-        "fields": "paperId,title,abstract,year,authors,externalIds,citationCount,venue,fieldsOfStudy,publicationTypes,openAccessPdf"
+        "fields": "paperId,title,abstract,year,authors.authorId,authors.name,authors.affiliations,externalIds,citationCount,venue,fieldsOfStudy,publicationTypes,openAccessPdf,tldr"
     }
     if fields_of_study:
         params["fieldsOfStudy"] = fields_of_study
