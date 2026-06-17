@@ -23,6 +23,8 @@ async def ingest_paper(session: AsyncSession, paper_data: dict, skip_embedding: 
         if existing:
             return existing
     paper_id_val = paper_data.get("paperId")
+    _tldr_raw = paper_data.get("tldr")
+    _tldr = _tldr_raw.get("text", "") if isinstance(_tldr_raw, dict) else (_tldr_raw or "")
     paper = Paper(
         id=uuid.uuid4(),
         title=paper_data.get("title", ""),
@@ -36,7 +38,7 @@ async def ingest_paper(session: AsyncSession, paper_data: dict, skip_embedding: 
         authors_raw=paper_data.get("authors", []),
         s2_raw=paper_data,
         publication_types=paper_data.get("publicationTypes", []),
-        tldr=paper_data.get("tldr", ""),
+        tldr=_tldr,
         arxiv_comment=paper_data.get("arxiv_comment"),
         arxiv_categories=paper_data.get("arxiv_categories", []),
         arxiv_doi=paper_data.get("arxiv_doi"),
