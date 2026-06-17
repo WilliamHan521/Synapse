@@ -11,7 +11,13 @@ export interface Candidate {
   email_status: "available" | "inferred" | "missing";
   email_verified: boolean;
   inferred_company: string;
-  recent_papers?: { title: string; year: number; venue: string; url?: string }[];
+  // 新增 LLM 验证字段
+  llm_verified?: boolean | null;
+  llm_score?: number | null;
+  llm_evaluation?: string;
+  llm_match_reason?: string;
+  skill_tags?: { cn?: string[]; en?: string[] };
+  recent_papers?: { title: string; year: number; venue: string; url?: string; citation_count?: number; abstract?: string }[];
 }
 
 export interface SearchResult {
@@ -244,6 +250,15 @@ export interface JobPreset {
 }
 
 export interface VerifyResult {
+  verified: boolean | null;
+  score?: number | null;
+  match_reason: string;
+  evaluation: string;
+  cn_tags?: string[];
+  en_tags?: string[];
+}
+
+export interface PaperVerifyResult {
   verified: boolean | null;
   score?: number | null;
   match_reason: string;

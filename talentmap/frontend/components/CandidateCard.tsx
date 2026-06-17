@@ -11,11 +11,13 @@ interface CandidateCardProps {
   onSend: (id: string) => void;
   generating: boolean;
   sending: boolean;
+  onVerify?: (id: string) => void;
+  verifying?: boolean;
 }
 
 export default function CandidateCard({
   candidate, selected, onToggle, hasDraft, onGenerate, onSend,
-  generating, sending,
+  generating, sending, onVerify, verifying,
 }: CandidateCardProps) {
   return (
     <div className={`rounded-lg border p-4 ${selected ? "border-blue-500 bg-blue-50" : "border-gray-200"}`}>
@@ -46,26 +48,76 @@ export default function CandidateCard({
             ))}
           </div>
           <div className="mt-2 flex gap-4 text-sm text-gray-500">
-            <span>papers: {candidate.paper_count}</span>
-            <span>citations: {candidate.citation_count}</span>
-            {candidate.h_index && <span>h-index: {candidate.h_index}</span>}
+            <span>📄 论文: {candidate.paper_count}</span>
+            <span>📊 引用: {candidate.citation_count}</span>
+            {candidate.h_index != null && <span>🏆 h指数: {candidate.h_index}</span>}
             <span className={candidate.has_email ? "text-green-600" : "text-orange-500"}>
-              {candidate.has_email ? "有邮箱" : "邮箱缺失"}
+              {candidate.has_email ? "✅ 有邮箱" : "❌ 邮箱缺失"}
             </span>
           </div>
+          {/* LLM 验证结果 */}
+          {!verifying && candidate.llm_verified === true && (
+            <div className="rounded bg-green-50 border border-green-200 px-2.5 py-1.5 text-xs mt-2">
+              <span className="text-green-700 font-medium">✅ AI 验证通过 · 匹配度 {candidate.llm_score ?? "?"}/100</span>
+              {candidate.llm_match_reason && (
+                <p className="text-green-600 mt-0.5">{candidate.llm_match_reason}</p>
+              )}
+              {candidate.llm_evaluation && (
+                <p className="text-gray-600 mt-1">{candidate.llm_evaluation}</p>
+              )}
+            </div>
+          )}
+          {!verifying && candidate.llm_verified === false && (
+            <div className="rounded bg-yellow-50 border border-yellow-200 px-2.5 py-1.5 text-xs mt-2">
+              <span className="text-yellow-700 font-medium">⚠️ AI 验证未通过 · 匹配度 {candidate.llm_score ?? "?"}/100</span>
+              {candidate.llm_match_reason && (
+                <p className="text-yellow-600 mt-0.5">{candidate.llm_match_reason}</p>
+              )}
+              {candidate.llm_evaluation && (
+                <p className="text-gray-600 mt-1">{candidate.llm_evaluation}</p>
+              )}
+            </div>
+          )}
+          {/* 技能标签 */}
+          {(candidate.skill_tags?.en?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap gap-1 mt-2">
+              {candidate.skill_tags?.en?.map((tag) => (
+                <span key={tag} className="rounded bg-blue-50 text-blue-700 text-xs px-2 py-0.5 border border-blue-100">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
+          {(candidate.skill_tags?.cn?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap gap-1 mt-2">
+              {candidate.skill_tags?.cn?.map((tag) => (
+                <span key={tag} className="rounded bg-purple-50 text-purple-700 text-xs px-2 py-0.5 border border-purple-100">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
           {candidate.recent_papers && candidate.recent_papers.length > 0 && (
             <div className="mt-2 border-t pt-2 space-y-1">
+              <p className="text-xs text-gray-400">📄 代表作（共{candidate.paper_count}篇，展示前3篇）</p>
               {candidate.recent_papers.slice(0, 3).map((p, i) => (
-                <a
-                  key={i}
-                  href={p.url || "#"}
-                  target={p.url ? "_blank" : undefined}
-                  rel={p.url ? "noopener noreferrer" : undefined}
-                  className={`block text-sm ${p.url ? "text-blue-600 hover:text-blue-800 hover:underline" : "text-gray-700"} truncate`}
-                  title={p.title}
-                >
-                  {p.title} ({p.year})
-                </a>
+                <div key={i} className="text-sm">
+                  <a
+                    href={p.url || "#"}
+                    target={p.url ? "_blank" : undefined}
+                    rel={p.url ? "noopener noreferrer" : undefined}
+                    className="text-blue-600 hover:text-blue-800 hover:underline truncate block"
+                    title={p.title}
+                  >
+                    {p.title}
+                  </a>
+                  <span className="text-gray-500 text-xs">
+                    {p.venue} ({p.year}) · 引用: {p.citation_count ?? "?"}
+                  </span>
+                  {p.abstract && (
+                    <p className="text-gray-400 text-xs truncate mt-0.5">{p.abstract.slice(0, 100)}</p>
+                  )}
+                </div>
               ))}
             </div>
           )}
@@ -88,6 +140,15 @@ export default function CandidateCard({
           >
             {sending ? "..." : "发送"}
           </button>
+          {onVerify && (
+            <button
+              onClick={(e) => { e.stopPropagation(); onVerify(candidate.id); }}
+              disabled={verifying || sending}
+              className="rounded bg-purple-500 px-3 py-1 text-xs text-white hover:bg-purple-600 disabled:opacity-50"
+            >
+              {verifying ? "..." : "🧪 验证"}
+            </button>
+          )}
         </div>
       </div>
     </div>

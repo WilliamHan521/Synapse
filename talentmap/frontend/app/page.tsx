@@ -92,6 +92,7 @@ export default function Home() {
   const [companyGithubPage, setCompanyGithubPage] = useState(1);
   const [companyLoading, setCompanyLoading] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [verifyingPaperId, setVerifyingPaperId] = useState<string | null>(null);
 
   const [taskProgress, setTaskProgress] = useState<OutreachTask | null>(null);
   const [categories, setCategories] = useState<CategoryGroup[]>([]);
@@ -888,6 +889,42 @@ export default function Home() {
     }
   }, [targetCompany, targetRole, jd, _stopGenTimer, _ensureJob]);
 
+  const handlePaperVerify = async (candidateId: string) => {
+    setVerifyingPaperId(candidateId);
+    try {
+      const res = await fetch("/api/paper/verify-one", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          author_id: candidateId,
+          target_company: targetCompany || "",
+          target_role: targetRole || "",
+          jd: jd || "",
+        }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setAcademicCandidates((prev) =>
+        Array.isArray(prev)
+          ? prev.map((c) =>
+              c.id === candidateId
+                ? {
+                    ...c,
+                    llm_verified: data.verified,
+                    llm_score: data.score,
+                    llm_evaluation: data.evaluation,
+                    llm_match_reason: data.match_reason,
+                    skill_tags: { cn: data.cn_tags || [], en: data.en_tags || [] },
+                  }
+                : c
+            )
+          : prev
+      );
+    } finally {
+      setVerifyingPaperId(null);
+    }
+  };
+
   const handleVerifyOne = useCallback(async (cid: string) => {
     const company = companyRef.current || localStorage.getItem("tm_company") || "";
     const role = roleRef.current || localStorage.getItem("tm_role") || "";
@@ -904,7 +941,7 @@ export default function Home() {
         setVerifyResults((prev) => new Map(prev).set(cid, result));
         const updateFields = {
           llm_verified: result.verified,
-          llm_score: result.score,
+          llm_score: result.score ?? null,
           llm_evaluation: result.evaluation || "",
           llm_match_reason: result.match_reason || "",
           skill_tags: result.cn_tags ? { cn: result.cn_tags, en: result.en_tags || [] } : undefined,
@@ -1132,6 +1169,8 @@ export default function Home() {
                                   onSend={handleSendOne}
                                   generating={generating}
                                   sending={sending}
+                                  onVerify={handlePaperVerify}
+                                  verifying={verifyingPaperId === c.id}
                                   />
                                 ))}
                               {academicTotal > 20 && (
