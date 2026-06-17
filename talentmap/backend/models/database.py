@@ -40,6 +40,15 @@ class Author(Base):
     last_updated = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     institution = relationship("Institution", back_populates="authors")
 
+    affiliations = Column(ARRAY(Text), default=[])
+    homepage_url = Column(Text, nullable=True)
+    llm_verified = Column(Boolean, nullable=True, default=None)
+    llm_evaluation = Column(Text, nullable=True)
+    llm_match_reason = Column(Text, nullable=True)
+    llm_score = Column(Integer, nullable=True)
+    skill_tags = Column(JSON, default={})
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+
 
 class Paper(Base):
     __tablename__ = "papers"
