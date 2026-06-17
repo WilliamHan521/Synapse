@@ -175,6 +175,22 @@ export default function GithubCrawlForm({ onCrawl, loading, loadingTime }: Githu
     }
   }, [saveName, query, searchMode, maxPeople, maxRepos, maxCommits, minStars, commitSince, filterChinese, skipSearched, autoVerify, loadItems]);
 
+  const handleNew = useCallback(() => {
+    setQuery("");
+    setSearchMode("topic");
+    setMaxPeople("10");
+    setMaxRepos("50");
+    setMaxCommits("100");
+    setMinStars("50");
+    setCommitSince("2024-01-01");
+    setFilterChinese("true");
+    setSkipSearched("true");
+    setAutoVerify("false");
+    setSelectedHistoryId("");
+    setSelectedHistoryName("");
+    try { localStorage.removeItem(SELECTED_HISTORY_KEY); } catch {}
+  }, []);
+
   const handleHistoryChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const id = e.target.value;
     if (!id) {
@@ -346,6 +362,7 @@ export default function GithubCrawlForm({ onCrawl, loading, loadingTime }: Githu
           className="rounded-md border border-gray-300 px-3 py-2.5 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50 whitespace-nowrap"
         >💾 保存</button>
         <div className="flex items-center gap-1">
+          <button type="button" onClick={handleNew} className="text-gray-500 hover:text-blue-600 text-sm px-1 py-2.5" title="新建空白记录">➕</button>
           <select value={selectedHistoryId} onChange={handleHistoryChange}
             className="rounded-md border border-gray-300 px-2 py-2.5 text-sm focus:outline-none min-w-[180px]"
           >

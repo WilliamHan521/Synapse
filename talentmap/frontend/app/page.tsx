@@ -446,6 +446,14 @@ export default function Home() {
     finally { setLocalSaving(false); }
   }, [localSaveName, localKeyword, localCompany, localSource]);
 
+  const handleLocalNew = useCallback(() => {
+    setLocalKeyword("");
+    setLocalCompany("");
+    setLocalSource("papers");
+    setLocalSelectedHistoryId("");
+    try { localStorage.removeItem("local_search_selected_history"); } catch {}
+  }, []);
+
   const handleLocalHistorySelect = useCallback(async (id: string) => {
     if (!id) return;
     setLocalSelectedHistoryId(id);
@@ -1274,6 +1282,7 @@ export default function Home() {
                           className="rounded-md border border-gray-300 px-3 py-2.5 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50 whitespace-nowrap"
                         >💾 保存</button>
                         <div className="flex items-center gap-1">
+                          <button type="button" onClick={handleLocalNew} className="text-gray-500 hover:text-blue-600 text-sm px-1 py-2.5" title="新建空白记录">➕</button>
                           <select value={localSelectedHistoryId} onChange={(e) => handleLocalHistorySelect(e.target.value)}
                             className="rounded-md border border-gray-300 px-2 py-2.5 text-sm focus:outline-none min-w-[180px]"
                           >

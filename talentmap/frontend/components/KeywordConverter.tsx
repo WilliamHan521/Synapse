@@ -219,6 +219,18 @@ export default function KeywordConverter({
     }
   }, [saveName, historyList, keyword, companyName, jobTitle, jobJd, additionalInfo, onSave, closeSaveDialog, onRefreshHistory]);
 
+  const handleNew = useCallback(() => {
+    setKeyword("");
+    setCompanyName("");
+    setJobTitle("");
+    setJobJd("");
+    setAdditionalInfo("");
+    setResult(null);
+    setSelectedHistoryId(null);
+    setError("");
+    try { localStorage.removeItem("kw_converter_selected_history"); } catch {}
+  }, []);
+
   const handleHistoryChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const val = e.target.value;
     if (!val) return;
@@ -286,6 +298,7 @@ export default function KeywordConverter({
             )}
           </div>
           <div className="flex items-center gap-1">
+            <button type="button" onClick={handleNew} className="text-gray-500 hover:text-blue-600 text-sm px-1" title="新建空白记录">➕</button>
             <select
               value={selectedHistoryId || ""}
               onChange={handleHistoryChange}
