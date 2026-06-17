@@ -35,6 +35,12 @@ async def ingest_paper(session: AsyncSession, paper_data: dict, skip_embedding: 
         url=f"https://www.semanticscholar.org/paper/{paper_id_val}" if paper_id_val else None,
         authors_raw=paper_data.get("authors", []),
         s2_raw=paper_data,
+        publication_types=paper_data.get("publicationTypes", []),
+        tldr=paper_data.get("tldr", ""),
+        arxiv_comment=paper_data.get("arxiv_comment"),
+        arxiv_categories=paper_data.get("arxiv_categories", []),
+        arxiv_doi=paper_data.get("arxiv_doi"),
+        published_date=paper_data.get("published_date"),
     )
     if not skip_embedding:
         text_to_embed = f"{paper.title or ''} {paper.abstract or ''}"[:8000]
@@ -60,6 +66,8 @@ async def ingest_author(session: AsyncSession, author_data: dict, paper_id: uuid
             s2_author_id=s2_id,
             paper_count=0,
             citation_count=0,
+            affiliations=author_data.get("affiliations", []),
+            homepage_url=author_data.get("homepage", ""),
         )
         s2_email = author_data.get("email")
         if s2_email:
@@ -68,6 +76,20 @@ async def ingest_author(session: AsyncSession, author_data: dict, paper_id: uuid
             author.email_source = "s2_api"
         session.add(author)
         await session.flush()
+    else:
+        s2_citations = author_data.get("citationCount")
+        s2_h_index = author_data.get("hIndex")
+        if s2_citations is not None:
+            author.citation_count = max(author.citation_count or 0, s2_citations)
+        if s2_h_index is not None:
+            author.h_index = max(author.h_index or 0, s2_h_index)
+        new_affils = author_data.get("affiliations", [])
+        if new_affils:
+            existing = set(author.affiliations or [])
+            for a in new_affils:
+                if a and a not in existing:
+                    author.affiliations = (author.affiliations or []) + [a]
+                    existing.add(a)
     existing_link = await session.execute(
         select(AuthorPaper).where(
             AuthorPaper.author_id == author.id,
