@@ -67,6 +67,13 @@ class Paper(Base):
     s2_raw = Column(JSON, default={})
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+    publication_types = Column(ARRAY(Text), default=[])
+    tldr = Column(Text, nullable=True)
+    arxiv_comment = Column(Text, nullable=True)
+    arxiv_categories = Column(ARRAY(Text), default=[])
+    arxiv_doi = Column(Text, nullable=True)
+    published_date = Column(DateTime(timezone=True), nullable=True)
+
 
 class AuthorPaper(Base):
     __tablename__ = "author_papers"
