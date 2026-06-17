@@ -4,7 +4,7 @@ import logging
 from typing import Optional
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import text, select
 from models.base import async_session
 from models.database import Author as AuthorModel, Paper as PaperModel, AuthorPaper
 from services.s2_client import search_papers as s2_search
@@ -44,12 +44,21 @@ def _get_email_for_author(author_name: str, confirmed_email: Optional[str], all_
     return None
 
 
-def _build_summary_text(name: str, paper) -> str:
-    title = (paper.title or "")[:200]
-    year = paper.year or ""
-    venue = (paper.venue or "")[:80]
-    abstract = (paper.abstract or "")[:500]
-    return f"Name: {name}. Papers: \"{title}\" ({year}, {venue}) — abstract: {abstract}."[:8000]
+def _build_summary_text(name: str, author, papers: list) -> str:
+    parts = [
+        f"Name: {name}",
+        f"Affiliations: {author.affiliations or []}",
+        f"h-index: {author.h_index or 0} | Citations: {author.citation_count or 0} | Papers: {author.paper_count or 0}",
+        f"Topics: {author.keywords or []}",
+    ]
+    for p in papers[:5]:
+        title = (p.title or "")[:200]
+        venue = (p.venue or "")[:80]
+        abstract = (p.abstract or "")[:300]
+        parts.append(f"Paper: \"{title}\" — {venue} ({p.year or ''}), cites: {p.citation_count or 0}")
+        if abstract:
+            parts.append(f"Abstract: {abstract}")
+    return "\n".join(parts)[:8000]
 
 
 def _build_result(author, papers: list) -> dict:
@@ -173,7 +182,11 @@ async def academic_search(req: AcademicSearchRequest):
                     author_obj.email_source = "arxiv_pdf"
 
                     # 写入 candidate_embeddings（只写 text，不做向量）
-                    summary = _build_summary_text(auth.get("name", ""), paper_obj)
+                    papers_for_author = (await session.execute(
+                        select(PaperModel).join(AuthorPaper).where(AuthorPaper.author_id == author_obj.id)
+                        .order_by(PaperModel.citation_count.desc()).limit(5)
+                    )).scalars().all()
+                    summary = _build_summary_text(auth.get("name", ""), author_obj, papers_for_author)
                     ce_id = str(uuid.uuid4())
                     await session.execute(
                         text(f"""
