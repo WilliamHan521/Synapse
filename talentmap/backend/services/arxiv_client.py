@@ -18,7 +18,7 @@ async def search_arxiv(query: str, max_results: int = 10) -> list[dict]:
 
 
 def _parse_arxiv_xml(xml_text: str) -> list[dict]:
-    ns = {"atom": "http://www.w3.org/2005/Atom"}
+    ns = {"atom": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
     root = ET.fromstring(xml_text)
     results = []
     for entry in root.findall("atom:entry", ns):
@@ -27,12 +27,28 @@ def _parse_arxiv_xml(xml_text: str) -> list[dict]:
         summary = entry.find("atom:summary", ns).text.strip().replace("\n", " ") if entry.find("atom:summary", ns) is not None else ""
         authors = [a.find("atom:name", ns).text for a in entry.findall("atom:author", ns)]
         pdf_links = [lnk.get("href") for lnk in entry.findall("atom:link", ns) if lnk.get("title") == "pdf"]
+
+        comment_el = entry.find("arxiv:comment", ns)
+        comment = comment_el.text.strip() if comment_el is not None else None
+
+        categories = [cat.get("term") for cat in entry.findall("atom:category", ns)]
+
+        doi_el = entry.find("arxiv:doi", ns)
+        doi = doi_el.text.strip() if doi_el is not None else None
+
+        published_el = entry.find("atom:published", ns)
+        published = published_el.text.strip() if published_el is not None else None
+
         results.append({
             "arxiv_id": arxiv_id,
             "title": title,
             "abstract": summary,
             "authors": authors,
             "pdf_url": pdf_links[0] if pdf_links else None,
+            "arxiv_comment": comment,
+            "arxiv_categories": categories,
+            "arxiv_doi": doi,
+            "published_date": published,
         })
     return results
 

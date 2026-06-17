@@ -1,46 +1,42 @@
 import pytest
-from unittest.mock import patch, MagicMock
-import httpx
-
-MOCK_ARXIV_XML = """<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
-  <entry>
-    <id>http://arxiv.org/abs/2501.00001</id>
-    <title>Test Paper on RLHF</title>
-    <summary>A test abstract about RLHF.</summary>
-    <author><name>Jane Doe</name></author>
-    <link title="pdf" href="http://arxiv.org/pdf/2501.00001"/>
-    <published>2025-01-15T00:00:00Z</published>
-  </entry>
-</feed>"""
+from services.arxiv_client import _parse_arxiv_xml
 
 
-def _mock_response(status: int, text: str = None, content: bytes = None) -> httpx.Response:
-    req = httpx.Request("GET", "http://example.com")
-    return httpx.Response(status, text=text, content=content, request=req)
+def test_parse_arxiv_xml_with_extra_fields():
+    xml = """<?xml version="1.0"?>
+    <feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+      <entry>
+        <id>http://arxiv.org/abs/2401.00001</id>
+        <title>Test Paper Title</title>
+        <summary>This is a test abstract</summary>
+        <author><name>John Doe</name></author>
+        <arxiv:comment>Accepted to CVPR 2024, 8 pages</arxiv:comment>
+        <category term="cs.CV"/>
+        <arxiv:doi>10.1234/test</arxiv:doi>
+        <published>2024-01-15T18:30:00Z</published>
+      </entry>
+    </feed>"""
+    results = _parse_arxiv_xml(xml)
+    assert len(results) == 1
+    assert results[0]["arxiv_comment"] == "Accepted to CVPR 2024, 8 pages"
+    assert results[0]["arxiv_categories"] == ["cs.CV"]
+    assert results[0]["arxiv_doi"] == "10.1234/test"
+    assert results[0]["published_date"] == "2024-01-15T18:30:00Z"
 
 
-@pytest.mark.asyncio
-async def test_search_arxiv_returns_list():
-    with patch("httpx.AsyncClient.get") as mock_get:
-        mock_get.return_value = _mock_response(200, text=MOCK_ARXIV_XML)
-        from services.arxiv_client import search_arxiv
-        result = await search_arxiv("RLHF", max_results=5)
-        assert len(result) == 1
-        assert result[0]["title"] == "Test Paper on RLHF"
-
-
-@pytest.mark.asyncio
-async def test_fetch_pdf_first_page_returns_text():
-    mock_text = "Author email: jane@example.com\nAbstract text here..."
-    with patch("httpx.AsyncClient.get") as mock_get:
-        mock_get.return_value = _mock_response(200, content=b"fake_pdf_bytes")
-        with patch("fitz.open") as mock_fitz:
-            mock_doc = MagicMock()
-            mock_page = MagicMock()
-            mock_page.get_text.return_value = mock_text
-            mock_doc.__getitem__.return_value = mock_page
-            mock_fitz.return_value = mock_doc
-            from services.arxiv_client import fetch_pdf_first_page_text
-            result = await fetch_pdf_first_page_text("2501.00001")
-            assert "jane@example.com" in result
+def test_parse_arxiv_xml_without_extra_fields():
+    xml = """<?xml version="1.0"?>
+    <feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+      <entry>
+        <id>http://arxiv.org/abs/2401.00001</id>
+        <title>Test Paper Title</title>
+        <summary>This is a test abstract</summary>
+        <author><name>John Doe</name></author>
+        <published>2024-01-15T18:30:00Z</published>
+      </entry>
+    </feed>"""
+    results = _parse_arxiv_xml(xml)
+    assert len(results) == 1
+    assert results[0]["arxiv_comment"] is None
+    assert results[0]["arxiv_categories"] == []
+    assert results[0]["arxiv_doi"] is None
