@@ -1,4 +1,4 @@
-import type { SearchResult, AcademicSearchResult, OutreachTask, OutreachRecord, GenerateResult, SendJob, CategoryGroup, GithubCandidate, KeywordInput, KeywordResult, KeywordSaveInput, KeywordSaveResult, KeywordHistoryItem, KeywordHistoryDetail, CrawlResponse, SearchHistoryItem, SearchHistoryDetail, CompanyInfo, CompanyPeopleResult, LlmHealth, JobPreset, VerifyResult } from "./types";
+import type { SearchResult, AcademicSearchResult, OutreachTask, OutreachRecord, GenerateResult, SendJob, CategoryGroup, GithubCandidate, KeywordInput, KeywordResult, KeywordSaveInput, KeywordSaveResult, KeywordHistoryItem, KeywordHistoryDetail, CrawlResponse, SearchHistoryItem, SearchHistoryDetail, CompanyInfo, CompanyPeopleResult, LlmHealth, JobPreset, VerifyResult, PaperVerifyResult } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -470,6 +470,36 @@ export async function deleteAllJobPresets(): Promise<boolean> {
     const res = await fetch(`${API_BASE}/api/job-presets`, { method: "DELETE" });
     return res.ok;
   } catch { return false; }
+}
+
+// --- Paper Verify ---
+
+export async function verifyPaperOne(authorId: string, targetCompany = "", targetRole = "", jd = ""): Promise<PaperVerifyResult | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90000);
+  try {
+    const res = await fetch(`${API_BASE}/api/paper/verify-one`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ author_id: authorId, target_company: targetCompany, target_role: targetRole, jd }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    return res.json();
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
+
+export async function verifyPaperBatch(authorIds: string[], targetCompany = "", targetRole = "", jd = ""): Promise<{ status: string; total: number } | null> {
+  try {
+    const res = await fetch(`${API_BASE}/api/paper/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ author_ids: authorIds, target_company: targetCompany, target_role: targetRole, jd }),
+    });
+    if (!res.ok) return null;
+    return res.json();
+  } catch { return null; }
 }
 
 // --- GitHub Verify (Sync) ---

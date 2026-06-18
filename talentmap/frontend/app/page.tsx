@@ -12,7 +12,7 @@ import PaperSearchForm from "@/components/PaperSearchForm";
 import type { PaperSearchParams } from "@/components/PaperSearchForm";
 import GithubCrawlForm from "@/components/GithubCrawlForm";
 import type { GithubCrawlParams } from "@/components/GithubCrawlForm";
-import { searchCandidates, academicSearch, searchGithubCandidates, triggerGithubCrawl, triggerEmbeddingBackfill, saveSearchHistory, fetchSearchHistory, fetchSearchHistoryDetail, deleteSearchHistory, deleteAllSearchHistory, generateKeywords, saveKeywords, fetchKeywordHistory, generateDrafts, generateDraftsWithJob, sendOutreach, sendOutreachWithJob, getOutreachTask, createJob, fetchCategories, fetchCompanies, fetchCompanyPeople, verifyGithubOneSync } from "@/lib/api";
+import { searchCandidates, academicSearch, searchGithubCandidates, triggerGithubCrawl, triggerEmbeddingBackfill, saveSearchHistory, fetchSearchHistory, fetchSearchHistoryDetail, deleteSearchHistory, deleteAllSearchHistory, generateKeywords, saveKeywords, fetchKeywordHistory, generateDrafts, generateDraftsWithJob, sendOutreach, sendOutreachWithJob, getOutreachTask, createJob, fetchCategories, fetchCompanies, fetchCompanyPeople, verifyGithubOneSync, verifyPaperOne, verifyPaperBatch } from "@/lib/api";
 import LlmStatus from "@/components/LlmStatus";
 import JobInfoBar from "@/components/JobInfoBar";
 import type { VerifyResult } from "@/lib/types";
@@ -899,37 +899,40 @@ export default function Home() {
 
   const handlePaperVerify = async (candidateId: string) => {
     setVerifyingPaperId(candidateId);
-    try {
-      const res = await fetch("/api/paper/verify-one", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          author_id: candidateId,
-          target_company: targetCompany || "",
-          target_role: targetRole || "",
-          jd: jd || "",
-        }),
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      setAcademicCandidates((prev) =>
-        Array.isArray(prev)
-          ? prev.map((c) =>
-              c.id === candidateId
-                ? {
-                    ...c,
-                    llm_verified: data.verified,
-                    llm_score: data.score,
-                    llm_evaluation: data.evaluation,
-                    llm_match_reason: data.match_reason,
-                    skill_tags: { cn: data.cn_tags || [], en: data.en_tags || [] },
-                  }
-                : c
-            )
-          : prev
-      );
-    } finally {
+    const data = await verifyPaperOne(candidateId, targetCompany || "", targetRole || "", jd || "");
+    if (!data) {
+      setResultMsg("❌ 验证失败，请检查后端服务是否运行");
       setVerifyingPaperId(null);
+      return;
+    }
+    setAcademicCandidates((prev) =>
+      Array.isArray(prev)
+        ? prev.map((c) =>
+            c.id === candidateId
+              ? {
+                  ...c,
+                  llm_verified: data.verified,
+                  llm_score: data.score,
+                  llm_evaluation: data.evaluation,
+                  llm_match_reason: data.match_reason,
+                  skill_tags: { cn: data.cn_tags || [], en: data.en_tags || [] },
+                }
+              : c
+          )
+        : prev
+    );
+    setResultMsg(`✅ ${data.verified ? "通过" : "未通过"} · 匹配度 ${data.score ?? "?"}/100`);
+    setVerifyingPaperId(null);
+  };
+
+  const handlePaperBatchVerify = async () => {
+    const ids = academicCandidates.map(c => c.id);
+    if (ids.length === 0) return;
+    const res = await verifyPaperBatch(ids, targetCompany || "", targetRole || "", jd || "");
+    if (res) {
+      setResultMsg(`✅ 已提交 ${res.total} 条批量验证任务`);
+    } else {
+      setResultMsg("❌ 批量验证提交失败");
     }
   };
 
@@ -1144,6 +1147,12 @@ export default function Home() {
                           </select>
                         </label>
 
+                        <div className="flex items-center gap-2 mt-2">
+                          <span className="text-sm text-gray-500">{academicCandidates.length} 位候选人</span>
+                          <button onClick={handlePaperBatchVerify} disabled={academicCandidates.length === 0 || verifyingPaperId !== null}
+                            className="rounded bg-purple-500 px-3 py-1.5 text-xs text-white hover:bg-purple-600 disabled:opacity-50"
+                          >🧪 批量验证</button>
+                        </div>
                         <div className="bg-gray-50 pb-2 mt-2">
                            <ActionBar
                              selectedCount={selected.size}

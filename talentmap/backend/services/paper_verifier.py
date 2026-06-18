@@ -97,11 +97,16 @@ async def verify_paper_candidate(session: AsyncSession, author: Author, target_c
             tags_str = "、" .join(all_tags)
     user_prompt = user_prompt.replace("{{existing_tags}}", tags_str)
 
+    logger.info(f"{'='*60}")
     logger.info(f"验证人选: {author.name}")
+    logger.info(f"{'='*60}")
+    logger.info(f"【系统提示词】\n{PAPER_VERIFY_SYSTEM_PROMPT}")
+    logger.info(f"【用户输入】\n{user_prompt}")
     try:
         raw = await generate_text(PAPER_VERIFY_SYSTEM_PROMPT, user_prompt)
+        logger.info(f"【LLM 响应】\n{raw}")
         result = _parse_response(raw)
-        logger.info(f"结果: verified={result.get('verified')}, score={result.get('score')}")
+        logger.info(f"【解析结果】verified={result.get('verified')}, score={result.get('score')}, match_reason={result.get('match_reason')}")
         return result
     except Exception as e:
         logger.error(f"LLM verify failed for {author.name}: {e}")
