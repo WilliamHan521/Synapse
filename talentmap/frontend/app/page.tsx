@@ -897,22 +897,18 @@ export default function Home() {
     }
   }, [targetCompany, targetRole, jd, _stopGenTimer, _ensureJob]);
 
+  const _updatePaperSingle = (c: Candidate, data: PaperVerifyResult): Candidate => ({
+    ...c,
+    llm_verified: data.verified,
+    llm_score: data.score,
+    llm_evaluation: data.evaluation || "",
+    llm_match_reason: data.match_reason || "",
+    skill_tags: { cn: data.cn_tags || [], en: data.en_tags || [] },
+  });
+
   const _updatePaperVerify = useCallback((cid: string, data: PaperVerifyResult) => {
     setAcademicCandidates((prev) => {
-      const updated = Array.isArray(prev)
-        ? prev.map((c) =>
-            c.id === cid
-              ? {
-                  ...c,
-                  llm_verified: data.verified,
-                  llm_score: data.score,
-                  llm_evaluation: data.evaluation || "",
-                  llm_match_reason: data.match_reason || "",
-                  skill_tags: { cn: data.cn_tags || [], en: data.en_tags || [] },
-                }
-              : c
-          )
-        : prev;
+      const updated = Array.isArray(prev) ? prev.map((c) => c.id === cid ? _updatePaperSingle(c, data) : c) : prev;
       try {
         const cached = localStorage.getItem("tm_academic_results");
         if (cached) {
@@ -925,6 +921,9 @@ export default function Home() {
       } catch {}
       return updated;
     });
+    setLocalCandidates((prev) =>
+      Array.isArray(prev) ? prev.map((c) => c.id === cid ? _updatePaperSingle(c, data) : c) : prev
+    );
   }, []);
 
   const handlePaperVerify = async (candidateId: string) => {
@@ -1413,10 +1412,10 @@ export default function Home() {
                             }}
                             onGenerate={handleGenerateBatch}
                             onSend={handleSendBatch}
-                            onVerify={localSource === 'github' ? handleVerifyBatch : undefined}
+                            onVerify={localSource === 'github' ? handleVerifyBatch : handlePaperBatchVerify}
                             generating={generating}
                             sending={sending}
-                            verifying={verifyingSet.size > 0}
+                            verifying={localSource === 'github' ? verifyingSet.size > 0 : paperVerifyingSet.size > 0}
                             hideJobInputs
                           />
                         </div>
@@ -1430,6 +1429,8 @@ export default function Home() {
                                   selected={selected.has(c.id)} onToggle={toggleCandidate}
                                   hasDraft={drafts.has(c.id)} onGenerate={handleGenerateOne} onSend={handleSendOne}
                                   generating={generating} sending={sending}
+                                  onVerify={handlePaperVerify}
+                                  verifying={paperVerifyingSet.has(c.id)}
                                 />
                               ))}
                               {localTotal > 20 && (

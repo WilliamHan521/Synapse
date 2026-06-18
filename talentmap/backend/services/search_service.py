@@ -207,6 +207,11 @@ async def candidate_vector_search(
                 "email_status": ar.email_status or "missing",
                 "email_verified": bool(getattr(ar, 'email_verified', False)) and bool(email),
                 "inferred_company": ar.inferred_company or "",
+                "llm_verified": ar.llm_verified if hasattr(ar, 'llm_verified') else None,
+                "llm_score": ar.llm_score if hasattr(ar, 'llm_score') else None,
+                "llm_evaluation": (ar.llm_evaluation or "") if hasattr(ar, 'llm_evaluation') else "",
+                "llm_match_reason": (ar.llm_match_reason or "") if hasattr(ar, 'llm_match_reason') else "",
+                "skill_tags": (ar.skill_tags or {}) if hasattr(ar, 'skill_tags') else {},
                 "recent_papers": [],
                 "coauthors": [],
             })
@@ -379,6 +384,11 @@ async def fulltext_candidate_search(
                 "email_status": ar.email_status or "missing",
                 "email_verified": bool(getattr(ar, 'email_verified', False)) and bool(email),
                 "inferred_company": ar.inferred_company or "",
+                "llm_verified": ar.llm_verified if hasattr(ar, 'llm_verified') else None,
+                "llm_score": ar.llm_score if hasattr(ar, 'llm_score') else None,
+                "llm_evaluation": (ar.llm_evaluation or "") if hasattr(ar, 'llm_evaluation') else "",
+                "llm_match_reason": (ar.llm_match_reason or "") if hasattr(ar, 'llm_match_reason') else "",
+                "skill_tags": (ar.skill_tags or {}) if hasattr(ar, 'skill_tags') else {},
                 "recent_papers": [],
                 "coauthors": [],
             })
