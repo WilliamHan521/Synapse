@@ -56,6 +56,37 @@ async def _build_candidate_text(session: AsyncSession, author: Author) -> str:
     return "\n".join(lines)
 
 
+def _extract_string(raw: str, field: str) -> str:
+    m = re.search(rf'"{field}"\s*:\s*"', raw, re.DOTALL)
+    if not m:
+        return ""
+    start = m.end()
+    for i in range(start, len(raw)):
+        if raw[i] == '"' and raw[i+1:i+2].lstrip() in (',', '}', ']', ''):
+            return raw[start:i]
+    return ""
+
+
+def _extract_array(raw: str, field: str) -> list:
+    m = re.search(rf'"{field}"\s*:\s*\[(.*?)\]', raw, re.DOTALL)
+    if not m:
+        return []
+    items = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
+    return items
+
+
+def _extract_num(raw: str, field: str) -> Optional[int]:
+    m = re.search(rf'"{field}"[^:]*:\s*(\d+)', raw, re.DOTALL)
+    return int(m.group(1)) if m else None
+
+
+def _extract_bool(raw: str, field: str) -> Optional[bool]:
+    m = re.search(rf'"{field}"[^:]*:\s*(true|false)', raw, re.IGNORECASE | re.DOTALL)
+    if m:
+        return m.group(1).lower() == "true"
+    return None
+
+
 def _parse_response(raw: str) -> dict:
     m = re.search(r'\{[^{}]*"verified"[^{}]*\}', raw, re.DOTALL)
     if m:
@@ -75,14 +106,24 @@ def _parse_response(raw: str) -> dict:
         except (json.JSONDecodeError, ValueError, TypeError):
             pass
 
-    score_m = re.search(r'(?:分数|得分|score)[^\d]*(\d+)(?:\s*/\s*100)?', raw, re.IGNORECASE)
-    verified_m = re.search(r'verified[^a-z]*(true|false)', raw, re.IGNORECASE)
-    score = int(score_m.group(1)) if score_m else None
+    score = _extract_num(raw, "score")
+    verified = _extract_bool(raw, "verified")
     if score is not None:
         score = max(0, min(100, score))
-    verified = verified_m.group(1).lower() == "true" if verified_m else None
+    match_reason = _extract_string(raw, "match_reason")
+    evaluation = _extract_string(raw, "evaluation")
+    cn_tags = _extract_array(raw, "cn_tags")
+    en_tags = _extract_array(raw, "en_tags")
+
     if score is not None or verified is not None:
-        return {"verified": verified, "score": score, "evaluation": "", "match_reason": "", "cn_tags": [], "en_tags": []}
+        return {
+            "verified": verified,
+            "score": score,
+            "evaluation": evaluation,
+            "match_reason": match_reason,
+            "cn_tags": cn_tags,
+            "en_tags": en_tags,
+        }
 
     return {"verified": None, "evaluation": "解析失败", "match_reason": ""}
 
