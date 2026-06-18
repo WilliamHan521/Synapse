@@ -136,7 +136,9 @@ async def _search_by_category(session, category: str, sub_category: Optional[str
 
     rows = (await session.execute(text(f"""
         SELECT DISTINCT a.id, a.name, a.keywords, a.paper_count, a.citation_count,
-                        a.h_index, a.email, a.email_status, a.email_verified, a.inferred_company, ins.name as affiliation
+                        a.h_index, a.email, a.email_status, a.email_verified,
+                        a.llm_verified, a.llm_score, a.llm_evaluation, a.llm_match_reason, a.skill_tags,
+                        a.inferred_company, ins.name as affiliation
         FROM author_categories ac
         JOIN talent_categories tc ON tc.sub_category = ac.sub_category
         JOIN authors a ON a.id = ac.author_id
@@ -228,7 +230,9 @@ async def _do_search(req: SearchRequest):
                     total = count_result.scalar() or 0
                     rows = (await session.execute(text("""
                         SELECT id, name, keywords, paper_count, citation_count,
-                               h_index, email, email_status, email_verified, inferred_company
+                               h_index, email, email_status, email_verified,
+                               llm_verified, llm_score, llm_evaluation, llm_match_reason, skill_tags,
+                               inferred_company
                         FROM authors
                         WHERE inferred_company ILIKE :co
                         ORDER BY citation_count DESC

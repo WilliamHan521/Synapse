@@ -128,7 +128,8 @@ async def fulltext_search(
             a.id, a.name, ins.name as affiliation,
             a.keywords as topics,
             a.paper_count, a.citation_count, a.h_index,
-            a.email, a.email_status,
+            a.email, a.email_status, a.email_verified,
+            a.llm_verified, a.llm_score, a.llm_evaluation, a.llm_match_reason, a.skill_tags,
             ts_rank(p.search_tsv, plainto_tsquery('english', :q)) AS rank
         FROM papers p
         JOIN author_papers ap ON ap.paper_id = p.id
@@ -178,6 +179,7 @@ async def candidate_vector_search(
         author_rows = (await session.execute(text(f"""
             SELECT a.id, a.name, a.keywords, a.paper_count, a.citation_count,
                    a.h_index, a.email, a.email_status, a.email_verified,
+                   a.llm_verified, a.llm_score, a.llm_evaluation, a.llm_match_reason, a.skill_tags,
                    COALESCE(a.inferred_company, '') as inferred_company,
                    COALESCE(ins.name, '') as affiliation
             FROM authors a
@@ -205,11 +207,6 @@ async def candidate_vector_search(
                 "email_status": ar.email_status or "missing",
                 "email_verified": bool(getattr(ar, 'email_verified', False)) and bool(email),
                 "inferred_company": ar.inferred_company or "",
-                "llm_verified": getattr(ar, 'llm_verified', None),
-                "llm_score": getattr(ar, 'llm_score', None),
-                "llm_evaluation": getattr(ar, 'llm_evaluation', "") or "",
-                "llm_match_reason": getattr(ar, 'llm_match_reason', "") or "",
-                "skill_tags": getattr(ar, 'skill_tags', None) or {},
                 "recent_papers": [],
                 "coauthors": [],
             })
@@ -354,6 +351,7 @@ async def fulltext_candidate_search(
         author_rows = (await session.execute(text(f"""
             SELECT a.id, a.name, a.keywords, a.paper_count, a.citation_count,
                    a.h_index, a.email, a.email_status, a.email_verified,
+                   a.llm_verified, a.llm_score, a.llm_evaluation, a.llm_match_reason, a.skill_tags,
                    COALESCE(a.inferred_company, '') as inferred_company,
                    COALESCE(ins.name, '') as affiliation
             FROM authors a
@@ -381,11 +379,6 @@ async def fulltext_candidate_search(
                 "email_status": ar.email_status or "missing",
                 "email_verified": bool(getattr(ar, 'email_verified', False)) and bool(email),
                 "inferred_company": ar.inferred_company or "",
-                "llm_verified": getattr(ar, 'llm_verified', None),
-                "llm_score": getattr(ar, 'llm_score', None),
-                "llm_evaluation": getattr(ar, 'llm_evaluation', "") or "",
-                "llm_match_reason": getattr(ar, 'llm_match_reason', "") or "",
-                "skill_tags": getattr(ar, 'skill_tags', None) or {},
                 "recent_papers": [],
                 "coauthors": [],
             })
@@ -462,7 +455,8 @@ async def vector_search(
             a.id, a.name, ins.name as affiliation,
             a.keywords as topics,
             a.paper_count, a.citation_count, a.h_index,
-            a.email, a.email_status,
+            a.email, a.email_status, a.email_verified,
+            a.llm_verified, a.llm_score, a.llm_evaluation, a.llm_match_reason, a.skill_tags,
             1 - (p.embedding <=> '{emb_str}'::vector) AS similarity
         FROM papers p
         JOIN author_papers ap ON ap.paper_id = p.id
