@@ -47,7 +47,7 @@ async def verify_paper_one(req: PaperVerifyOneRequest):
                         llm_score = :s,
                         llm_evaluation = :e,
                         llm_match_reason = :m,
-                        skill_tags = :t::json,
+                        skill_tags = CAST(:t AS json),
                         verified_at = :now
                     WHERE id = :id
                 """),
@@ -116,7 +116,7 @@ async def _process_verify_batch(
                                 llm_score = :s,
                                 llm_evaluation = :e,
                                 llm_match_reason = :m,
-                                skill_tags = :t::json,
+                                skill_tags = CAST(:t AS json),
                                 verified_at = :now
                             WHERE id = :id
                         """),
