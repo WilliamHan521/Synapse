@@ -74,6 +74,16 @@ def _parse_response(raw: str) -> dict:
             }
         except (json.JSONDecodeError, ValueError, TypeError):
             pass
+
+    score_m = re.search(r'(?:分数|得分|score)[：:\s]*(\d+)\s*(?:/\s*100)?', raw, re.IGNORECASE)
+    verified_m = re.search(r'verified\s*[=：:\s]*(true|false)', raw, re.IGNORECASE)
+    score = int(score_m.group(1)) if score_m else None
+    if score is not None:
+        score = max(0, min(100, score))
+    verified = verified_m.group(1).lower() == "true" if verified_m else None
+    if score is not None or verified is not None:
+        return {"verified": verified, "score": score, "evaluation": "", "match_reason": "", "cn_tags": [], "en_tags": []}
+
     return {"verified": None, "evaluation": "解析失败", "match_reason": ""}
 
 

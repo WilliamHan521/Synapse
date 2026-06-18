@@ -16,7 +16,7 @@ import { searchCandidates, academicSearch, searchGithubCandidates, triggerGithub
 import LlmStatus from "@/components/LlmStatus";
 import JobInfoBar from "@/components/JobInfoBar";
 import type { VerifyResult } from "@/lib/types";
-import type { Candidate, Draft, OutreachTask, CategoryGroup, GithubCandidate, KeywordResult, KeywordHistoryItem, SearchHistoryItem } from "@/lib/types";
+import type { Candidate, Draft, OutreachTask, CategoryGroup, GithubCandidate, KeywordResult, KeywordHistoryItem, SearchHistoryItem, PaperVerifyResult } from "@/lib/types";
 import GithubCandidateCard from "@/components/GithubCandidateCard";
 import CompanySearch from "@/components/CompanySearch";
 
@@ -92,7 +92,7 @@ export default function Home() {
   const [companyGithubPage, setCompanyGithubPage] = useState(1);
   const [companyLoading, setCompanyLoading] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
-  const [verifyingPaperId, setVerifyingPaperId] = useState<string | null>(null);
+  const [paperVerifyingSet, setPaperVerifyingSet] = useState<Set<string>>(new Set());
 
   const [taskProgress, setTaskProgress] = useState<OutreachTask | null>(null);
   const [categories, setCategories] = useState<CategoryGroup[]>([]);
@@ -897,43 +897,60 @@ export default function Home() {
     }
   }, [targetCompany, targetRole, jd, _stopGenTimer, _ensureJob]);
 
-  const handlePaperVerify = async (candidateId: string) => {
-    setVerifyingPaperId(candidateId);
-    const data = await verifyPaperOne(candidateId, targetCompany || "", targetRole || "", jd || "");
-    if (!data) {
-      setResultMsg("❌ 验证失败，请检查后端服务是否运行");
-      setVerifyingPaperId(null);
-      return;
-    }
+  const _updatePaperVerify = useCallback((cid: string, data: PaperVerifyResult) => {
     setAcademicCandidates((prev) =>
       Array.isArray(prev)
         ? prev.map((c) =>
-            c.id === candidateId
+            c.id === cid
               ? {
                   ...c,
                   llm_verified: data.verified,
                   llm_score: data.score,
-                  llm_evaluation: data.evaluation,
-                  llm_match_reason: data.match_reason,
+                  llm_evaluation: data.evaluation || "",
+                  llm_match_reason: data.match_reason || "",
                   skill_tags: { cn: data.cn_tags || [], en: data.en_tags || [] },
                 }
               : c
           )
         : prev
     );
-    setResultMsg(`✅ ${data.verified ? "通过" : "未通过"} · 匹配度 ${data.score ?? "?"}/100`);
-    setVerifyingPaperId(null);
+  }, []);
+
+  const handlePaperVerify = async (candidateId: string) => {
+    setPaperVerifyingSet((prev) => new Set(prev).add(candidateId));
+    const data = await verifyPaperOne(candidateId, targetCompany || "", targetRole || "", jd || "");
+    if (!data) {
+      setResultMsg("❌ 验证失败，请检查后端服务是否运行");
+    } else {
+      _updatePaperVerify(candidateId, data);
+      setResultMsg(`✅ ${data.verified ? "通过" : "未通过"} · 匹配度 ${data.score ?? "?"}/100`);
+    }
+    setPaperVerifyingSet((prev) => {
+      const next = new Set(prev);
+      next.delete(candidateId);
+      return next;
+    });
   };
 
   const handlePaperBatchVerify = async () => {
     const ids = academicCandidates.map(c => c.id);
     if (ids.length === 0) return;
-    const res = await verifyPaperBatch(ids, targetCompany || "", targetRole || "", jd || "");
-    if (res) {
-      setResultMsg(`✅ 已提交 ${res.total} 条批量验证任务`);
-    } else {
-      setResultMsg("❌ 批量验证提交失败");
+    setResultMsg("");
+    let done = 0;
+    for (const cid of ids) {
+      setPaperVerifyingSet((prev) => new Set(prev).add(cid));
+      const data = await verifyPaperOne(cid, targetCompany || "", targetRole || "", jd || "");
+      if (data) {
+        done++;
+        _updatePaperVerify(cid, data);
+      }
+      setPaperVerifyingSet((prev) => {
+        const next = new Set(prev);
+        next.delete(cid);
+        return next;
+      });
     }
+    setResultMsg(`✅ 批量验证完成：${done}/${ids.length} 成功`);
   };
 
   const handleVerifyOne = useCallback(async (cid: string) => {
@@ -1149,7 +1166,7 @@ export default function Home() {
 
                         <div className="flex items-center gap-2 mt-2">
                           <span className="text-sm text-gray-500">{academicCandidates.length} 位候选人</span>
-                          <button onClick={handlePaperBatchVerify} disabled={academicCandidates.length === 0 || verifyingPaperId !== null}
+                          <button onClick={handlePaperBatchVerify} disabled={academicCandidates.length === 0 || paperVerifyingSet.size > 0}
                             className="rounded bg-purple-500 px-3 py-1.5 text-xs text-white hover:bg-purple-600 disabled:opacity-50"
                           >🧪 批量验证</button>
                         </div>
@@ -1187,7 +1204,7 @@ export default function Home() {
                                   generating={generating}
                                   sending={sending}
                                   onVerify={handlePaperVerify}
-                                  verifying={verifyingPaperId === c.id}
+                                  verifying={paperVerifyingSet.has(c.id)}
                                   />
                                 ))}
                               {academicTotal > 20 && (
