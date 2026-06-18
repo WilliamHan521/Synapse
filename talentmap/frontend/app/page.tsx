@@ -12,7 +12,7 @@ import PaperSearchForm from "@/components/PaperSearchForm";
 import type { PaperSearchParams } from "@/components/PaperSearchForm";
 import GithubCrawlForm from "@/components/GithubCrawlForm";
 import type { GithubCrawlParams } from "@/components/GithubCrawlForm";
-import { searchCandidates, academicSearch, searchGithubCandidates, triggerGithubCrawl, triggerEmbeddingBackfill, saveSearchHistory, fetchSearchHistory, fetchSearchHistoryDetail, deleteSearchHistory, deleteAllSearchHistory, generateKeywords, saveKeywords, fetchKeywordHistory, generateDrafts, generateDraftsWithJob, sendOutreach, sendOutreachWithJob, getOutreachTask, createJob, fetchCategories, fetchCompanies, fetchCompanyPeople, verifyGithubOneSync, verifyPaperOne, verifyPaperBatch } from "@/lib/api";
+import { searchCandidates, academicSearch, searchGithubCandidates, triggerGithubCrawl, triggerEmbeddingBackfill, saveSearchHistory, fetchSearchHistory, fetchSearchHistoryDetail, deleteSearchHistory, deleteAllSearchHistory, generateKeywords, saveKeywords, fetchKeywordHistory, generateDrafts, generateDraftsWithJob, sendOutreach, sendOutreachWithJob, getOutreachTask, createJob, fetchCategories, fetchCompanies, fetchCompanyPeople, verifyGithubOneSync, verifyPaperOne } from "@/lib/api";
 import LlmStatus from "@/components/LlmStatus";
 import JobInfoBar from "@/components/JobInfoBar";
 import type { VerifyResult } from "@/lib/types";
@@ -101,7 +101,8 @@ export default function Home() {
   const [selectedSubCategory, setSelectedSubCategory] = useState<string | null>(null);
 
   const [githubPage, setGithubPage] = useState(1);
-  const [backfilling, setBackfilling] = useState(false);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const [_backfilling, _setBackfilling] = useState(false);
 
   const [historyList, setHistoryList] = useState<KeywordHistoryItem[]>([]);
 
@@ -408,8 +409,9 @@ export default function Home() {
     setResultMsg("");
   }, []);
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const handleBackfill = useCallback(async () => {
-    setBackfilling(true);
+    _setBackfilling(true);
     setResultMsg("");
     try {
       const res = await triggerEmbeddingBackfill();
@@ -417,7 +419,7 @@ export default function Home() {
     } catch (err) {
       setResultMsg(`向量化失败: ${err}`);
     } finally {
-      setBackfilling(false);
+      _setBackfilling(false);
     }
   }, []);
 
