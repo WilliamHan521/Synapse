@@ -86,6 +86,11 @@ def _build_result(author, papers: list) -> dict:
         "email_status": author.email_status or "missing",
         "email_verified": bool(getattr(author, 'email_verified', False)) and bool(email),
         "inferred_company": "",
+        "llm_verified": getattr(author, 'llm_verified', None),
+        "llm_score": getattr(author, 'llm_score', None),
+        "llm_evaluation": getattr(author, 'llm_evaluation', "") or "",
+        "llm_match_reason": getattr(author, 'llm_match_reason', "") or "",
+        "skill_tags": getattr(author, 'skill_tags', None) or {},
         "recent_papers": recent,
         "coauthors": [],
     }

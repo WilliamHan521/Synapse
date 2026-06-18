@@ -75,6 +75,11 @@ def _build_author_dict(author, affiliation: str, recent_papers: list) -> dict:
         "email_status": author.email_status,
         "email_verified": bool(getattr(author, 'email_verified', False)) and bool(email),
         "inferred_company": inferred_company,
+        "llm_verified": getattr(author, 'llm_verified', None),
+        "llm_score": getattr(author, 'llm_score', None),
+        "llm_evaluation": getattr(author, 'llm_evaluation', "") or "",
+        "llm_match_reason": getattr(author, 'llm_match_reason', "") or "",
+        "skill_tags": getattr(author, 'skill_tags', None) or {},
         "recent_papers": recent_papers,
         "coauthors": [],
     }
@@ -169,6 +174,11 @@ async def _search_by_category(session, category: str, sub_category: Optional[str
             "email_status": row.email_status or "missing",
             "email_verified": bool(getattr(row, 'email_verified', False)) and bool(email),
             "inferred_company": row.inferred_company or "",
+            "llm_verified": getattr(row, 'llm_verified', None),
+            "llm_score": getattr(row, 'llm_score', None),
+            "llm_evaluation": getattr(row, 'llm_evaluation', "") or "",
+            "llm_match_reason": getattr(row, 'llm_match_reason', "") or "",
+            "skill_tags": getattr(row, 'skill_tags', None) or {},
             "recent_papers": recent_papers,
             "coauthors": [],
         })
@@ -252,6 +262,11 @@ async def _do_search(req: SearchRequest):
                             "email_status": row.email_status or "missing",
                             "email_verified": bool(getattr(row, 'email_verified', False)) and bool(email),
                             "inferred_company": row.inferred_company or "",
+                            "llm_verified": getattr(row, 'llm_verified', None),
+                            "llm_score": getattr(row, 'llm_score', None),
+                            "llm_evaluation": getattr(row, 'llm_evaluation', "") or "",
+                            "llm_match_reason": getattr(row, 'llm_match_reason', "") or "",
+                            "skill_tags": getattr(row, 'skill_tags', None) or {},
                             "recent_papers": papers_map.get(rid, [])[:3], "coauthors": [],
                         })
                     return results, total, "company", False, 0
