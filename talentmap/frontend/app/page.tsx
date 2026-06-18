@@ -932,9 +932,9 @@ export default function Home() {
     });
   };
 
-  const handlePaperBatchVerify = async () => {
-    const ids = academicCandidates.map(c => c.id);
-    if (ids.length === 0) return;
+  const handlePaperBatchVerify = useCallback(async () => {
+    const ids = Array.from(selected);
+    if (ids.length === 0) { setResultMsg("请先选择候选人"); return; }
     setResultMsg("");
     let done = 0;
     for (const cid of ids) {
@@ -950,8 +950,8 @@ export default function Home() {
         return next;
       });
     }
-    setResultMsg(`✅ 批量验证完成：${done}/${ids.length} 成功`);
-  };
+    setResultMsg(`✅ 验证完成：${done}/${ids.length} 成功`);
+  }, [selected, targetCompany, targetRole, jd, _updatePaperVerify]);
 
   const handleVerifyOne = useCallback(async (cid: string) => {
     const company = companyRef.current || localStorage.getItem("tm_company") || "";
@@ -1164,30 +1164,26 @@ export default function Home() {
                           </select>
                         </label>
 
-                        <div className="flex items-center gap-2 mt-2">
-                          <span className="text-sm text-gray-500">{academicCandidates.length} 位候选人</span>
-                          <button onClick={handlePaperBatchVerify} disabled={academicCandidates.length === 0 || paperVerifyingSet.size > 0}
-                            className="rounded bg-purple-500 px-3 py-1.5 text-xs text-white hover:bg-purple-600 disabled:opacity-50"
-                          >🧪 批量验证</button>
-                        </div>
                         <div className="bg-gray-50 pb-2 mt-2">
                            <ActionBar
-                             selectedCount={selected.size}
-                             totalCount={academicCandidates.length}
-                             targetCompany={targetCompany}
-                             targetRole={targetRole}
-                             jd={jd}
-                             onTargetCompanyChange={handleCompanyChange}
-                             onTargetRoleChange={handleRoleChange}
-                             onJdChange={handleJdChange}
-                      onClearSelection={() => setSelected(new Set())}
-                             onGenerate={handleGenerateBatch}
-                             onSend={handleSendBatch}
-                             generating={generating}
-                             sending={sending}
-                             hideJobInputs
-                           />
-                        </div>
+                              selectedCount={selected.size}
+                              totalCount={academicCandidates.length}
+                              targetCompany={targetCompany}
+                              targetRole={targetRole}
+                              jd={jd}
+                              onTargetCompanyChange={handleCompanyChange}
+                              onTargetRoleChange={handleRoleChange}
+                              onJdChange={handleJdChange}
+                       onClearSelection={() => setSelected(new Set())}
+                              onGenerate={handleGenerateBatch}
+                              onSend={handleSendBatch}
+                              onVerify={handlePaperBatchVerify}
+                              verifying={paperVerifyingSet.size > 0}
+                              generating={generating}
+                              sending={sending}
+                              hideJobInputs
+                            />
+                         </div>
 
                         {academicCandidates.length > 0 && (
                           <div className="mt-4 flex gap-6">
