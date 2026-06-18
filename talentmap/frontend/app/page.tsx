@@ -898,8 +898,8 @@ export default function Home() {
   }, [targetCompany, targetRole, jd, _stopGenTimer, _ensureJob]);
 
   const _updatePaperVerify = useCallback((cid: string, data: PaperVerifyResult) => {
-    setAcademicCandidates((prev) =>
-      Array.isArray(prev)
+    setAcademicCandidates((prev) => {
+      const updated = Array.isArray(prev)
         ? prev.map((c) =>
             c.id === cid
               ? {
@@ -912,8 +912,19 @@ export default function Home() {
                 }
               : c
           )
-        : prev
-    );
+        : prev;
+      try {
+        const cached = localStorage.getItem("tm_academic_results");
+        if (cached) {
+          const obj = JSON.parse(cached);
+          if (obj.results && Array.isArray(prev)) {
+            obj.results = updated;
+            localStorage.setItem("tm_academic_results", JSON.stringify(obj));
+          }
+        }
+      } catch {}
+      return updated;
+    });
   }, []);
 
   const handlePaperVerify = async (candidateId: string) => {
