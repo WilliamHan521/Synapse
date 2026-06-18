@@ -961,6 +961,7 @@ export default function Home() {
       });
     }
     setResultMsg(`✅ 验证完成：${done}/${ids.length} 成功`);
+    setSelected(new Set());
   }, [selected, targetCompany, targetRole, jd, _updatePaperVerify]);
 
   const handleVerifyOne = useCallback(async (cid: string) => {
