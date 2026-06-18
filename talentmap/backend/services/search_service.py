@@ -88,7 +88,7 @@ async def _enrich_papers(session: AsyncSession, results: list[dict]):
     for r in results:
         rows = await session.execute(
             text("""
-                SELECT p.title, p.year, p.venue, p.url
+                SELECT p.title, p.year, p.venue, p.url, p.citation_count, p.abstract
                 FROM papers p
                 JOIN author_papers ap ON p.id = ap.paper_id
                 WHERE ap.author_id = :aid
@@ -97,7 +97,8 @@ async def _enrich_papers(session: AsyncSession, results: list[dict]):
             {"aid": r["id"]},
         )
         r["recent_papers"] = [
-            {"title": row.title, "year": row.year, "venue": row.venue, "url": row.url or ""}
+            {"title": row.title, "year": row.year, "venue": row.venue, "url": row.url or "",
+             "citation_count": row.citation_count or 0, "abstract": (row.abstract or "")[:200] if row.abstract else ""}
             for row in rows.all()
         ]
 

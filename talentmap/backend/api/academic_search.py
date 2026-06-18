@@ -70,6 +70,8 @@ def _build_result(author, papers: list) -> dict:
             "year": p.year or "",
             "venue": p.venue or "",
             "url": p.url or "",
+            "citation_count": p.citation_count or 0,
+            "abstract": (p.abstract or "")[:200] if p.abstract else "",
         })
     return {
         "id": str(author.id),

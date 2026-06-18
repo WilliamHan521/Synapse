@@ -89,7 +89,8 @@ async def _enrich_author(session, author) -> dict:
     )
     papers_result = await session.execute(papers_sql)
     recent_papers = [
-        {"title": p.title, "year": p.year, "venue": p.venue, "url": p.url or ""}
+        {"title": p.title, "year": p.year, "venue": p.venue, "url": p.url or "",
+         "citation_count": p.citation_count or 0, "abstract": (p.abstract or "")[:200] if p.abstract else ""}
         for (p,) in papers_result.all()
     ]
     affiliation = ""
@@ -150,7 +151,8 @@ async def _search_by_category(session, category: str, sub_category: Optional[str
         )
         papers_result = await session.execute(papers_sql)
         recent_papers = [
-            {"title": p.title, "year": p.year, "venue": p.venue, "url": p.url or ""}
+            {"title": p.title, "year": p.year, "venue": p.venue, "url": p.url or "",
+             "citation_count": p.citation_count or 0, "abstract": (p.abstract or "")[:200] if p.abstract else ""}
             for (p,) in papers_result.all()
         ]
         email = row.email or ""
