@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 BATCH_SIZE = 10
 
 
-def _build_papers_summary(name, keywords, institution, inferred_company, papers, sub_category=""):
+def _build_papers_summary(name, keywords, institution, inferred_company, papers, sub_category="", llm_match_reason="", llm_evaluation="", skill_tags=None):
     parts = [f"Name: {name or ''}."]
     if sub_category:
         parts.append(f" Category: {sub_category}.")
@@ -28,6 +28,14 @@ def _build_papers_summary(name, keywords, institution, inferred_company, papers,
             abstract = (p.get("abstract") or "")[:500]
             items.append(f'"{title}" ({year}, {venue}) — abstract: {abstract}')
         parts.append(f" Papers: {'; '.join(items)}.")
+    if llm_match_reason:
+        parts.append(f" AI match: {llm_match_reason}.")
+    if llm_evaluation:
+        parts.append(f" Evaluation: {llm_evaluation}.")
+    if skill_tags:
+        all_tags = skill_tags.get("cn", []) + skill_tags.get("en", [])
+        if all_tags:
+            parts.append(f" Tags: {', '.join(all_tags)}.")
     return "".join(parts)
 
 
@@ -78,7 +86,8 @@ async def full_backfill() -> dict:
             SELECT a.id, a.name, a.keywords, a.email,
                    COALESCE(a.inferred_company, '') AS inferred_company,
                    COALESCE(ins.name, '') AS institution,
-                   COALESCE(ac.sub_category, '') AS sub_category
+                   COALESCE(ac.sub_category, '') AS sub_category,
+                   a.llm_match_reason, a.llm_evaluation, a.skill_tags
             FROM authors a
             LEFT JOIN institutions ins ON ins.id = a.institution_id
             LEFT JOIN author_categories ac ON ac.author_id = a.id
@@ -117,7 +126,7 @@ async def full_backfill() -> dict:
             texts = []
             for row in batch:
                 aid = str(row.id)
-                summary = _build_papers_summary(row.name or "", row.keywords or [], row.institution or "", row.inferred_company or "", papers_map.get(aid, []), row.sub_category or "")[:8000]
+                summary = _build_papers_summary(row.name or "", row.keywords or [], row.institution or "", row.inferred_company or "", papers_map.get(aid, []), row.sub_category or "", row.llm_match_reason or "", row.llm_evaluation or "", row.skill_tags)[:8000]
                 if summary.strip():
                     texts.append(summary)
                     records.append((aid, row.email, row.name or "", summary))
@@ -169,7 +178,7 @@ async def full_backfill() -> dict:
             records = []
             texts = []
             for row in batch:
-                summary = _build_github_summary(row.name or "", row.company or "", row.bio or "", row.location or "", row.repos or {}, row.commit_count or 0, row.llm_match_reason or "", row.sub_category or "", row.llm_evaluation or "")[:8000]
+                summary = _build_github_summary(row.name or "", row.company or "", row.bio or "", row.location or "", row.repos or {}, row.commit_count or 0, row.llm_match_reason or "", row.sub_category or "", row.llm_evaluation or "", row.skill_tags)[:8000]
                 if summary.strip():
                     texts.append(summary)
                     records.append((str(row.id), row.email, row.name or "", summary))

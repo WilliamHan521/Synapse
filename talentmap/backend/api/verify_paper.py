@@ -1,13 +1,15 @@
 import json
 import logging
 from datetime import datetime, timezone
+from uuid import uuid4
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from pydantic import BaseModel
 from typing import Optional
 from sqlalchemy import select, text
 from models.base import async_session
-from models.database import Author
+from models.database import Author, Paper, AuthorPaper
 from services.paper_verifier import verify_paper_candidate
+from services.backfill_service import _build_papers_summary
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/paper", tags=["paper-verify"])
@@ -64,6 +66,44 @@ async def verify_paper_one(req: PaperVerifyOneRequest):
                     "id": req.author_id,
                 },
             )
+            try:
+                papers_result = await session.execute(
+                    select(Paper).join(AuthorPaper).where(AuthorPaper.author_id == author.id)
+                    .order_by(Paper.citation_count.desc())
+                )
+                papers_list = [
+                    {"title": p.title, "year": p.year, "venue": p.venue, "abstract": p.abstract}
+                    for p in papers_result.scalars().all()
+                ]
+                new_summary = _build_papers_summary(
+                    name=author.name or "",
+                    keywords=author.keywords or [],
+                    institution=(author.affiliations[0] if author.affiliations else ""),
+                    inferred_company="",
+                    papers=papers_list,
+                    sub_category="",
+                    llm_match_reason=result.get("match_reason") or "",
+                    llm_evaluation=result.get("evaluation") or "",
+                    skill_tags={"cn": result.get("cn_tags", [])[:10], "en": result.get("en_tags", [])[:10]},
+                )[:8000]
+                async with session.begin_nested():
+                    await session.execute(
+                        text("""
+                            INSERT INTO candidate_embeddings (id, source_type, source_id, email, name, summary_text)
+                            VALUES (:id, 'papers', :sid, :email, :name, :s)
+                            ON CONFLICT (source_type, source_id) DO UPDATE
+                            SET summary_text = EXCLUDED.summary_text, updated_at = NOW()
+                        """),
+                        {
+                            "id": uuid4(),
+                            "sid": author.id,
+                            "email": author.email or "",
+                            "name": author.name or "",
+                            "s": new_summary,
+                        },
+                    )
+            except Exception as se:
+                logger.warning(f"  {author.name}: failed to sync summary_text - {se}")
             await session.commit()
 
         return result
@@ -133,6 +173,44 @@ async def _process_verify_batch(
                             "id": aid,
                         },
                     )
+                    try:
+                        papers_result = await session.execute(
+                            select(Paper).join(AuthorPaper).where(AuthorPaper.author_id == author.id)
+                            .order_by(Paper.citation_count.desc())
+                        )
+                        papers_list = [
+                            {"title": p.title, "year": p.year, "venue": p.venue, "abstract": p.abstract}
+                            for p in papers_result.scalars().all()
+                        ]
+                        new_summary = _build_papers_summary(
+                            name=author.name or "",
+                            keywords=author.keywords or [],
+                            institution=(author.affiliations[0] if author.affiliations else ""),
+                            inferred_company="",
+                            papers=papers_list,
+                            sub_category="",
+                            llm_match_reason=vr.get("match_reason") or "",
+                            llm_evaluation=vr.get("evaluation") or "",
+                            skill_tags={"cn": vr.get("cn_tags", [])[:10], "en": vr.get("en_tags", [])[:10]},
+                        )[:8000]
+                        async with session.begin_nested():
+                            await session.execute(
+                                text("""
+                                    INSERT INTO candidate_embeddings (id, source_type, source_id, email, name, summary_text)
+                                    VALUES (:id, 'papers', :sid, :email, :name, :s)
+                                    ON CONFLICT (source_type, source_id) DO UPDATE
+                                    SET summary_text = EXCLUDED.summary_text, updated_at = NOW()
+                                """),
+                                {
+                                    "id": uuid4(),
+                                    "sid": author.id,
+                                    "email": author.email or "",
+                                    "name": author.name or "",
+                                    "s": new_summary,
+                                },
+                            )
+                    except Exception as se:
+                        logger.warning(f"  {author.name}: failed to sync summary_text - {se}")
                 await session.commit()
             except Exception as e:
                 logger.error(f"Batch verify failed for {aid}: {e}")

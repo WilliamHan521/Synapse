@@ -1,12 +1,13 @@
 import json
 import logging
 from typing import Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from models.base import async_session
 from services.github_verifier import verify_candidate
+from services.backfill_service import _build_github_summary
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,37 @@ async def _process_verify_batch(candidate_ids: list[str], target_company: str, t
                         text("UPDATE github_authors SET llm_verified = :v, llm_score = :sc, llm_evaluation = :e, llm_match_reason = :mr, skill_tags = :st, verified_at = NOW(), last_updated = NOW() WHERE id = :id"),
                         {"v": result.get("verified"), "sc": result.get("score"), "e": result.get("evaluation"), "mr": result.get("match_reason"), "st": json.dumps(skill_tags), "id": candidate["id"]},
                     )
+                try:
+                    new_summary = _build_github_summary(
+                        candidate.get("name", ""),
+                        candidate.get("company", ""),
+                        candidate.get("bio", ""),
+                        candidate.get("location", ""),
+                        candidate.get("repos", {}),
+                        candidate.get("commit_count", 0),
+                        result.get("match_reason") or "",
+                        candidate.get("sub_category") or "",
+                        result.get("evaluation") or "",
+                        skill_tags,
+                    )[:8000]
+                    async with session.begin_nested():
+                        await session.execute(
+                            text("""
+                                INSERT INTO candidate_embeddings (id, source_type, source_id, email, name, summary_text)
+                                VALUES (:id, 'github', :sid, :email, :name, :s)
+                                ON CONFLICT (source_type, source_id) DO UPDATE
+                                SET summary_text = EXCLUDED.summary_text, updated_at = NOW()
+                            """),
+                            {
+                                "id": uuid4(),
+                                "sid": candidate["id"],
+                                "email": candidate.get("email", ""),
+                                "name": candidate.get("name", ""),
+                                "s": new_summary,
+                            },
+                        )
+                except Exception as se:
+                    logger.warning(f"  {candidate.get('name', '')}: failed to sync summary_text - {se}")
                 if result.get("verified") is not None:
                     verified_count += 1
                 else:
@@ -133,6 +165,37 @@ async def verify_one_sync(req: VerifyOneRequest):
             text("UPDATE github_authors SET llm_verified = :v, llm_score = :sc, llm_evaluation = :e, llm_match_reason = :mr, skill_tags = :st, verified_at = NOW(), last_updated = NOW() WHERE id = :id"),
             {"v": result.get("verified"), "sc": result.get("score"), "e": result.get("evaluation"), "mr": result.get("match_reason"), "st": json.dumps(skill_tags), "id": uid},
         )
+        try:
+            new_summary = _build_github_summary(
+                candidate.get("name", ""),
+                candidate.get("company", ""),
+                candidate.get("bio", ""),
+                candidate.get("location", ""),
+                candidate.get("repos", {}),
+                candidate.get("commit_count", 0),
+                result.get("match_reason") or "",
+                candidate.get("sub_category") or "",
+                result.get("evaluation") or "",
+                skill_tags,
+            )[:8000]
+            async with session.begin_nested():
+                await session.execute(
+                    text("""
+                        INSERT INTO candidate_embeddings (id, source_type, source_id, email, name, summary_text)
+                        VALUES (:id, 'github', :sid, :email, :name, :s)
+                        ON CONFLICT (source_type, source_id) DO UPDATE
+                        SET summary_text = EXCLUDED.summary_text, updated_at = NOW()
+                    """),
+                    {
+                        "id": uuid4(),
+                        "sid": uid,
+                        "email": candidate.get("email", ""),
+                        "name": candidate.get("name", ""),
+                        "s": new_summary,
+                    },
+                )
+        except Exception as se:
+            logger.warning(f"  {candidate.get('name', '')}: failed to sync summary_text - {se}")
         await session.commit()
 
     return result
