@@ -1,9 +1,20 @@
 import logging
+import re
 import time
 import uuid
 from sqlalchemy import text
 from models.base import engine
 from services.embedding_service import embed_batch
+
+_CJK = r'\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff'
+_CJK_BEFORE_LATIN = re.compile(rf'(?<=[{_CJK}])(?=[a-zA-Z0-9])')
+_LATIN_BEFORE_CJK = re.compile(rf'(?<=[a-zA-Z0-9])(?=[{_CJK}])')
+
+
+def normalize_cjk_latin(text: str) -> str:
+    text = _CJK_BEFORE_LATIN.sub(' ', text)
+    text = _LATIN_BEFORE_CJK.sub(' ', text)
+    return text
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 10
@@ -36,7 +47,7 @@ def _build_papers_summary(name, keywords, institution, inferred_company, papers,
         all_tags = skill_tags.get("cn", []) + skill_tags.get("en", [])
         if all_tags:
             parts.append(f" Tags: {', '.join(all_tags)}.")
-    return "".join(parts)
+    return normalize_cjk_latin("".join(parts))
 
 
 def _build_github_summary(name, company, bio, location, repos, commit_count, llm_match_reason, sub_category="", llm_evaluation="", skill_tags=None):
@@ -74,7 +85,7 @@ def _build_github_summary(name, company, bio, location, repos, commit_count, llm
         all_tags = skill_tags.get("cn", []) + skill_tags.get("en", [])
         if all_tags:
             parts.append(f" Tags: {', '.join(all_tags)}.")
-    return "".join(parts)
+    return normalize_cjk_latin("".join(parts))
 
 
 async def full_backfill() -> dict:

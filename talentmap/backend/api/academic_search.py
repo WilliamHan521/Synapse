@@ -12,6 +12,7 @@ from services.arxiv_client import fetch_pdf_first_page_text
 from services.email_extractor import extract_confirmed_email, extract_all_emails
 from services.author_filter import has_chinese_author
 from services.ingestion import ingest_paper, ingest_author
+from services.backfill_service import normalize_cjk_latin
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +59,7 @@ def _build_summary_text(name: str, author, papers: list) -> str:
         parts.append(f"Paper: \"{title}\" — {venue} ({p.year or ''}), cites: {p.citation_count or 0}")
         if abstract:
             parts.append(f"Abstract: {abstract}")
-    return "\n".join(parts)[:8000]
+    return normalize_cjk_latin("\n".join(parts))[:8000]
 
 
 def _build_result(author, papers: list) -> dict:

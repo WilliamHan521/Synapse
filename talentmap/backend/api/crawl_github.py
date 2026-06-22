@@ -11,6 +11,7 @@ from models.base import async_session
 from services.github_client import search_repos, get_repo_commits, get_repo_total_commits, get_user_profile, get_user_repos, extract_commit_authors
 from services.author_filter import is_chinese_name
 from services.company_mapper import infer_company
+from services.backfill_service import normalize_cjk_latin
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +117,7 @@ def _build_github_summary(name, company, bio, location, repos, commit_count, llm
         all_tags = skill_tags.get("cn", []) + skill_tags.get("en", [])
         if all_tags:
             parts.append(f" Tags: {', '.join(all_tags)}.")
-    return "".join(parts)
+    return normalize_cjk_latin("".join(parts))
 
 
 async def _fetch_commits_paged(owner: str, name: str, since: Optional[str], until: Optional[str], max_count: int):
